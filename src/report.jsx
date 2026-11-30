@@ -97,7 +97,8 @@ function StepCell({ c, air, artwork }) {
   const today = localIso(new Date());
   const overdue = !!air && air < today;
   const base = { fontSize: 12, lineHeight: 1.35 };
-  const sub = (t) => (t ? <div style={{ fontSize: 10.5, color: 'var(--text-4)' }}>{t}</div> : null);
+  // Notes stay one short line (full text on hover) so they don't stretch the column.
+  const sub = (t) => (t ? <div title={t} style={{ fontSize: 10.5, color: 'var(--text-4)', maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t}</div> : null);
   if (c.state === 'na') return <span style={{ ...base, color: 'var(--text-4)' }}>{c.note || '—'}</span>;
   if (c.state === 'done') {
     const late = artwork && air && c.at && String(c.at).slice(0, 10) > air;
@@ -108,7 +109,12 @@ function StepCell({ c, air, artwork }) {
     );
   }
   if (c.state === 'sent') return <div style={{ ...base, color: overdue ? 'var(--err)' : 'var(--warn)' }}>{c.note && /posted/.test(c.note) ? '◐ ' + c.note : `Sent ${shortDay(c.at)}`}{c.note && !/posted/.test(c.note) ? sub(c.note) : null}</div>;
-  if (c.state === 'changes') return <div style={{ ...base, color: 'var(--err)' }}>{c.note || 'Needs attention'}{c.at ? sub(shortDay(c.at)) : null}</div>;
+  if (c.state === 'changes') {
+    const reset = /^approval reset/.test(c.note || '');
+    return <div style={{ ...base, color: 'var(--err)' }}>{reset ? 'Approval reset' : (c.note || 'Needs attention')}{reset ? sub(c.note.replace(/^approval reset /, '')) : (c.at ? sub(shortDay(c.at)) : null)}</div>;
+  }
+  // Artwork that isn't there is always red.
+  if (artwork) return <span style={{ ...base, color: 'var(--err)', fontWeight: 600 }}>{overdue ? 'Not uploaded · late' : 'Not uploaded'}</span>;
   return <span style={{ ...base, color: overdue ? 'var(--err)' : 'var(--text-3)', fontWeight: overdue ? 600 : 400 }}>{overdue ? 'Overdue' : 'To do'}</span>;
 }
 const STEP_LABEL = Object.fromEntries(STEP_COLS.map((c) => [c.k, c.label]));
@@ -125,7 +131,7 @@ function EpisodeBoard({ data, outstandingOnly, th, td, stick }) {
         </span>
       </div>
       <div className="report-scroll" style={{ overflow: 'auto', maxHeight: '75vh' }}>
-        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 1120 }}>
+        <table style={{ borderCollapse: 'collapse', width: 'auto', minWidth: 0 }}>
           <thead><tr>
             <th style={{ ...th, ...stick, top: 0, zIndex: 3, minWidth: 70 }}>Piece</th>
             {STEP_COLS.map((s) => <th key={s.k} style={th}>{s.label}</th>)}
@@ -141,7 +147,7 @@ function EpisodeBoard({ data, outstandingOnly, th, td, stick }) {
                     <span className="mono" style={{ marginLeft: 12, fontSize: 11, color: e.complete ? 'var(--ok)' : 'var(--text-3)' }}>
                       {e.complete ? '✓ All done' : `${e.done} of ${e.total} steps done`}
                       {!e.complete && e.next ? ` · next: ${e.next.piece} ${STEP_LABEL[e.next.step] || e.next.step}` : ''}
-                      {e.airDate ? ` · airs ${fmtDay(e.airDate)}` : ''}
+                      {e.airDate ? ` · ${e.airBasis === 'projected' ? 'anticipated to air ~' : 'airs '}${fmtDay(e.airDate)}` : ''}
                     </span>
                   </td>
                 </tr>
@@ -149,14 +155,16 @@ function EpisodeBoard({ data, outstandingOnly, th, td, stick }) {
                   <tr key={e.num + p.slot}>
                     <td style={{ ...td, ...stick, fontWeight: 600 }} title={p.title}>{p.label}</td>
                     {STEP_COLS.map((s) => (
-                      <td key={s.k} style={td}>
+                      <td key={s.k} style={{ ...td, paddingRight: 14 }}>
                         <StepCell c={p.steps[s.k]} air={p.airDate} artwork={s.k === 'artwork'} />
                         {s.k === 'artwork' && p.steps.artwork && p.steps.artwork.pod && (
                           <div style={{ marginTop: 3 }}><span style={{ fontSize: 10.5, color: 'var(--text-4)' }}>Podcast </span><StepCell c={p.steps.artwork.pod} air={p.airDate} artwork /></div>
                         )}
                       </td>
                     ))}
-                    <td style={td}>{p.airDate ? fmtDay(p.airDate) : <span style={{ color: 'var(--text-4)' }}>not set</span>}</td>
+                    <td style={td} title={p.airBasis === 'projected' ? 'Anticipated: projected from the cadence and the queue (not on the Planner yet)' : undefined}>
+                      {p.airDate ? <>{p.airBasis === 'projected' ? '~' : ''}{fmtDay(p.airDate)}{p.airBasis === 'projected' ? <div style={{ fontSize: 10.5, color: 'var(--text-4)' }}>anticipated</div> : null}</> : <span style={{ color: 'var(--text-4)' }}>not set</span>}
+                    </td>
                   </tr>
                 ))}
               </React.Fragment>

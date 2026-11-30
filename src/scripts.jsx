@@ -709,13 +709,9 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
         if (textChanged) payload.changes_verified = true;
       } else if (editing && editing.approval_status === 'changes_requested') {
         if (textChanged) payload.approval_status = 'changes_completed';
-      } else if (editing && editBody !== (editing.body || '') &&
-                 (editing.approval_status === 'approved' || editing.approval_status === 'in_production' || editing.status === 'approved')) {
-        // The spoken copy changed after approval — approval no longer stands.
-        payload.approval_status = 'none';
-        payload.status = 'draft';
-        payload.approval_by = '';
       }
+      // Once the client approves, the approval stands even after edits (2026-11-30).
+      // The server keeps the earlier wording (prev_body) so the change still shows highlighted.
       const saved = await api.updateScript(clientId, editing.id, payload);
       setEditing(null); await refreshHistory();
       const msg = [];
@@ -1045,6 +1041,9 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
                       {h.approval_sent_at ? 'sent ' + String(h.approval_sent_at).slice(0, 10) : ''}
                       {h.approval_approved_at ? (h.approval_sent_at ? ' · ' : '') + (h.approval_status === 'approved_with_changes' ? 'approved by client ' : 'approved ') + fmtStamp(h.approval_approved_at) : ''}
                       {h.changes_verified_at ? ((h.approval_sent_at || h.approval_approved_at) ? ' · ' : '') + 'changes verified ' + fmtStamp(h.changes_verified_at) : ''}
+                      {h.approval_approved_at && (!h.approval_status || h.approval_status === 'none' || h.approval_status === 'draft') && (
+                        <span style={{ color: 'var(--warn)' }}>{' · approval reset '}{h.approval_updated_at ? fmtStamp(h.approval_updated_at) : ''}{' — not approved now'}</span>
+                      )}
                     </span>
                   )}
                   {h.model === 'manual' && <span className="mono">manual</span>}
