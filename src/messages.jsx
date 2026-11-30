@@ -66,6 +66,7 @@ export function MessagesCard({ user, messages, isSelf, canMessage, isAdmin, onCh
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState('');
   const [err, setErr] = React.useState('');
+  const [picked, setPicked] = React.useState(() => new Set());   // ids ticked for archive / unarchive
   React.useEffect(() => {
     if (!isSelf) return;
     api.messageRecipients().then((r) => setRecipients(Array.isArray(r) ? r : [])).catch(() => setRecipients([]));
@@ -102,10 +103,26 @@ export function MessagesCard({ user, messages, isSelf, canMessage, isAdmin, onCh
     catch (e) { setErr(e.message || 'Could not delete the message.'); }
   };
 
-  const list = tab === 'sent' && messages.sent ? messages.sent : messages.received;
+  const archive = async (on) => {
+    const ids = [...picked];
+    if (!ids.length) return;
+    setBusy(true); setErr(''); setMsg('');
+    try {
+      await api.archiveMessages(ids, on);
+      setPicked(new Set());
+      setMsg(`${on ? 'Archived' : 'Moved back'} ${ids.length} message${ids.length === 1 ? '' : 's'}.`);
+      onChanged && onChanged();
+    } catch (e) { setErr(e.message || 'Could not archive.'); }
+    finally { setBusy(false); }
+  };
+  const togglePick = (id) => setPicked((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+
+  const archivedList = messages.archived || [];
+  const list = tab === 'archived' ? archivedList : (tab === 'sent' && messages.sent ? messages.sent : messages.received);
+  const allPicked = list.length > 0 && list.every((m) => picked.has(m.id));
   const inp = { background: 'var(--surface-2)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', fontSize: 13, padding: '7px 9px', width: '100%', font: 'inherit' };
   const tabBtn = (id, label) => (
-    <button key={id} className={'btn sm' + (tab === id ? ' primary' : '')} onClick={() => setTab(id)}>{label}</button>
+    <button key={id} className={'btn sm' + (tab === id ? ' primary' : '')} onClick={() => { setTab(id); setPicked(new Set()); }}>{label}</button>
   );
   const groupLabel = (r) => (r.role === 'client' ? 'Client portal' : 'Team');
 
@@ -113,7 +130,7 @@ export function MessagesCard({ user, messages, isSelf, canMessage, isAdmin, onCh
     <div className="card card-pad">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
         <span style={{ fontWeight: 600 }}>Messages <span className="mono" style={{ fontSize: 12, color: 'var(--text-4)', fontWeight: 400 }}>{isSelf ? '(private — between you and the sender)' : `(your messages to ${user.username}${isAdmin ? ' and everyone else’s' : ''})`}</span></span>
-        {isSelf && <div className="row" style={{ gap: 6 }}>{tabBtn('received', `Received (${messages.received.length})`)}{tabBtn('sent', `Sent (${(messages.sent || []).length})`)}</div>}
+        {isSelf && <div className="row" style={{ gap: 6 }}>{tabBtn('received', `Received (${messages.received.length})`)}{tabBtn('sent', `Sent (${(messages.sent || []).length})`)}{tabBtn('archived', `Archived (${archivedList.length})`)}</div>}
       </div>
 
       {showComposer && (
@@ -144,14 +161,27 @@ export function MessagesCard({ user, messages, isSelf, canMessage, isAdmin, onCh
         </div>
       )}
 
-      {!list.length && <div className="mono" style={{ fontSize: 12, color: 'var(--text-4)', marginTop: 4 }}>No messages yet.</div>}
+      {isSelf && list.length > 0 && (
+        <div className="row" style={{ gap: 10, alignItems: 'center', padding: '6px 0', borderTop: '1px solid var(--border)' }}>
+          <label className="row" style={{ gap: 6, alignItems: 'center', fontSize: 12.5 }}>
+            <input type="checkbox" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(list.map((m) => m.id)))} /> Select all
+          </label>
+          {picked.size > 0 && <span className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }}>{picked.size} selected</span>}
+          <button className="btn sm" style={{ marginLeft: 'auto' }} disabled={busy || !picked.size} onClick={() => archive(tab !== 'archived')}>
+            {tab === 'archived' ? 'Unarchive selected' : 'Archive selected'}
+          </button>
+        </div>
+      )}
+      {!list.length && <div className="mono" style={{ fontSize: 12, color: 'var(--text-4)', marginTop: 4 }}>{tab === 'archived' ? 'Nothing archived.' : 'No messages yet.'}</div>}
       {list.map((m) => {
-        const outgoing = tab === 'sent' || !isSelf;
+        const mine = isSelf && tab === 'archived' ? m.from_user_id === user.id : null;   // archived list mixes both
+        const outgoing = tab === 'sent' || !isSelf || mine === true;
         return (
           <div key={m.id} style={{ padding: '9px 0', borderTop: '1px solid var(--border)' }}>
             <div className="row" style={{ gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+              {isSelf && <input type="checkbox" checked={picked.has(m.id)} onChange={() => togglePick(m.id)} style={{ alignSelf: 'center' }} aria-label="Select message" />}
               <span style={{ fontWeight: 600, fontSize: 12.5 }}>
-                {tab === 'sent' ? 'To ' + who(m.to_username, m.to_full_name) : 'From ' + who(m.from_username, m.from_full_name)}
+                {(tab === 'sent' || mine === true) ? 'To ' + who(m.to_username, m.to_full_name) : 'From ' + who(m.from_username, m.from_full_name)}
               </span>
               <span className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }}>{fmtStamp(m.created_at)}</span>
               <span className="mono" style={{ fontSize: 11, color: m.read_at ? 'var(--ok)' : 'var(--text-4)' }}>

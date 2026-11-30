@@ -79,6 +79,95 @@ function sortRows(rows, sort, valueOf = (r, k) => r[k]) {
   });
 }
 
+// —— By episode: one row per piece, one column per production step ——
+const STEP_COLS = [
+  { k: 'script', label: 'Script' }, { k: 'approval', label: 'Client approval' }, { k: 'artwork', label: 'Artwork' },
+  { k: 'cast', label: 'Cast / record' }, { k: 'stitch', label: 'Stitched' }, { k: 'planner', label: 'On Planner' },
+  { k: 'published', label: 'Published' },
+];
+const shortDay = (v) => {
+  if (!v) return '';
+  const s = String(v);
+  const d = /\d{2}:\d{2}/.test(s) ? new Date(s.replace(' ', 'T') + (s.includes('Z') ? '' : 'Z')) : new Date(s.slice(0, 10) + 'T12:00:00');
+  return isNaN(d) ? s.slice(0, 10) : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+};
+const localIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function StepCell({ c, air, artwork }) {
+  if (!c) return <span style={{ color: 'var(--text-4)' }}>—</span>;
+  const today = localIso(new Date());
+  const overdue = !!air && air < today;
+  const base = { fontSize: 12, lineHeight: 1.35 };
+  const sub = (t) => (t ? <div style={{ fontSize: 10.5, color: 'var(--text-4)' }}>{t}</div> : null);
+  if (c.state === 'na') return <span style={{ ...base, color: 'var(--text-4)' }}>{c.note || '—'}</span>;
+  if (c.state === 'done') {
+    const late = artwork && air && c.at && String(c.at).slice(0, 10) > air;
+    return (
+      <div style={{ ...base, color: late ? 'var(--err)' : 'var(--ok)' }} title={c.approx ? 'Image file date (no upload time was recorded)' : undefined}>
+        ✓ {c.at ? `${c.approx ? '~' : ''}${shortDay(c.at)}` : 'done'}{late ? ' · late' : ''}{sub(c.note)}
+      </div>
+    );
+  }
+  if (c.state === 'sent') return <div style={{ ...base, color: overdue ? 'var(--err)' : 'var(--warn)' }}>{c.note && /posted/.test(c.note) ? '◐ ' + c.note : `Sent ${shortDay(c.at)}`}{c.note && !/posted/.test(c.note) ? sub(c.note) : null}</div>;
+  if (c.state === 'changes') return <div style={{ ...base, color: 'var(--err)' }}>{c.note || 'Needs attention'}{c.at ? sub(shortDay(c.at)) : null}</div>;
+  return <span style={{ ...base, color: overdue ? 'var(--err)' : 'var(--text-3)', fontWeight: overdue ? 600 : 400 }}>{overdue ? 'Overdue' : 'To do'}</span>;
+}
+const STEP_LABEL = Object.fromEntries(STEP_COLS.map((c) => [c.k, c.label]));
+function EpisodeBoard({ data, outstandingOnly, th, td, stick }) {
+  const clients = (data && data.clients) || [];
+  const shown = clients.map((c) => ({ ...c, episodes: c.episodes.filter((e) => !outstandingOnly || !e.complete) })).filter((c) => c.episodes.length);
+  if (!shown.length) return <div className="mono" style={{ color: 'var(--text-3)' }}>{outstandingOnly ? 'Nothing outstanding in this period.' : 'No episodes with activity in this period.'}</div>;
+  return shown.map((c) => (
+    <div key={c.clientId} className="card card-pad report-card" style={{ marginBottom: 16 }}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+        <span style={{ fontWeight: 700, fontSize: 16 }}>{c.clientName || ('Client ' + c.clientId)}</span>
+        <span className="mono" style={{ fontSize: 12, color: 'var(--text-4)' }}>
+          {c.episodes.length} episode{c.episodes.length === 1 ? '' : 's'} · {c.episodes.filter((e) => e.complete).length} done
+        </span>
+      </div>
+      <div className="report-scroll" style={{ overflow: 'auto', maxHeight: '75vh' }}>
+        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 1120 }}>
+          <thead><tr>
+            <th style={{ ...th, ...stick, top: 0, zIndex: 3, minWidth: 70 }}>Piece</th>
+            {STEP_COLS.map((s) => <th key={s.k} style={th}>{s.label}</th>)}
+            <th style={th}>Air date</th>
+          </tr></thead>
+          <tbody>
+            {c.episodes.map((e) => (
+              <React.Fragment key={e.num}>
+                <tr>
+                  <td colSpan={STEP_COLS.length + 2} style={{ ...td, background: 'var(--surface-2)', whiteSpace: 'normal', paddingTop: 9, paddingBottom: 9 }}>
+                    <span style={{ fontWeight: 700 }}>E{e.num}</span>
+                    {e.topic ? <span style={{ marginLeft: 8 }}>{e.topic}</span> : null}
+                    <span className="mono" style={{ marginLeft: 12, fontSize: 11, color: e.complete ? 'var(--ok)' : 'var(--text-3)' }}>
+                      {e.complete ? '✓ All done' : `${e.done} of ${e.total} steps done`}
+                      {!e.complete && e.next ? ` · next: ${e.next.piece} ${STEP_LABEL[e.next.step] || e.next.step}` : ''}
+                      {e.airDate ? ` · airs ${fmtDay(e.airDate)}` : ''}
+                    </span>
+                  </td>
+                </tr>
+                {e.pieces.map((p) => (
+                  <tr key={e.num + p.slot}>
+                    <td style={{ ...td, ...stick, fontWeight: 600 }} title={p.title}>{p.label}</td>
+                    {STEP_COLS.map((s) => (
+                      <td key={s.k} style={td}>
+                        <StepCell c={p.steps[s.k]} air={p.airDate} artwork={s.k === 'artwork'} />
+                        {s.k === 'artwork' && p.steps.artwork && p.steps.artwork.pod && (
+                          <div style={{ marginTop: 3 }}><span style={{ fontSize: 10.5, color: 'var(--text-4)' }}>Podcast </span><StepCell c={p.steps.artwork.pod} air={p.airDate} artwork /></div>
+                        )}
+                      </td>
+                    ))}
+                    <td style={td}>{p.airDate ? fmtDay(p.airDate) : <span style={{ color: 'var(--text-4)' }}>not set</span>}</td>
+                  </tr>
+                ))}
+              </React.Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  ));
+}
+
 export function ProductionReportView() {
   const now = new Date();
   const monthAgo = new Date(); monthAgo.setDate(monthAgo.getDate() - 30);
@@ -87,7 +176,9 @@ export function ProductionReportView() {
   const [data, setData] = React.useState(null);
   const [err, setErr] = React.useState('');
   const [loading, setLoading] = React.useState(false);
-  const [tab, setTab] = React.useState('production'); // 'production' | 'air'
+  const [tab, setTab] = React.useState('episodes'); // 'episodes' | 'production' (all activity) | 'air'
+  const [board, setBoard] = React.useState(null);
+  const [outstandingOnly, setOutstandingOnly] = React.useState(false);
   const [clientId, setClientId] = React.useState('');
   const [clients, setClients] = React.useState([]);
   const [air, setAir] = React.useState(null);
@@ -101,8 +192,8 @@ export function ProductionReportView() {
   const run = React.useCallback(() => {
     setLoading(true); setErr('');
     const qs = `?start=${start}&end=${end}` + (clientId ? `&clientId=${clientId}` : '');
-    Promise.all([api.productionReport(qs), api.airSchedule(qs)])
-      .then(([p, a]) => { setData(p); setAir(a); })
+    Promise.all([api.productionReport(qs), api.airSchedule(qs), api.episodeReport(qs)])
+      .then(([p, a, b]) => { setData(p); setAir(a); setBoard(b); })
       .catch((e) => setErr(e.message || 'Could not load the report.'))
       .finally(() => setLoading(false));
   }, [start, end, clientId]);
@@ -178,19 +269,33 @@ export function ProductionReportView() {
           <button className="btn sm" onClick={lastMonth}>Last month</button>
         </div>
         <div className="row" style={{ gap: 6, marginBottom: 16 }}>
-          <button className={'btn sm' + (tab === 'production' ? ' primary' : '')} onClick={() => setTab('production')}>Production</button>
+          <button className={'btn sm' + (tab === 'episodes' ? ' primary' : '')} onClick={() => setTab('episodes')}>By episode</button>
+          <button className={'btn sm' + (tab === 'production' ? ' primary' : '')} onClick={() => setTab('production')}>All activity</button>
           <button className={'btn sm' + (tab === 'air' ? ' primary' : '')} onClick={() => setTab('air')}>Air schedule</button>
         </div>
       </div>
 
       <div style={{ marginBottom: 18 }}>
-        <div className="label" style={{ marginBottom: 2 }}>{tab === 'air' ? 'AIR SCHEDULE' : 'PRODUCTION REPORT'}{clientName ? ' · ' + clientName.toUpperCase() : ''}</div>
+        <div className="label" style={{ marginBottom: 2 }}>{tab === 'air' ? 'AIR SCHEDULE' : tab === 'episodes' ? 'PRODUCTION BY EPISODE' : 'PRODUCTION REPORT'}{clientName ? ' · ' + clientName.toUpperCase() : ''}</div>
         <div className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>{fmtDay(start)} — {fmtDay(end)}</div>
       </div>
 
       {err && <div className="card card-pad" style={{ borderColor: 'var(--accent)', marginBottom: 16 }}><div className="mono" style={{ color: 'var(--accent)' }}>{err}</div></div>}
 
-      {tab === 'air' ? (
+      {tab === 'episodes' ? (
+        <>
+          <div className="row report-noprint" style={{ gap: 14, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+            <label className="row" style={{ gap: 6, alignItems: 'center', fontSize: 13 }}>
+              <input type="checkbox" checked={outstandingOnly} onChange={(e) => setOutstandingOnly(e.target.checked)} /> Outstanding only
+            </label>
+            <span className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }}>
+              Episodes with any step or air date in the period. Shortforms and the blog are approved with the longform.
+              <span style={{ color: 'var(--ok)' }}> ✓ done</span> · <span style={{ color: 'var(--warn)' }}>sent / partly posted</span> · <span style={{ color: 'var(--err)' }}>overdue (air date passed) or late</span>
+            </span>
+          </div>
+          {loading && !board ? <div className="mono">Loading…</div> : <EpisodeBoard data={board} outstandingOnly={outstandingOnly} th={th} td={td} stick={stick} />}
+        </>
+      ) : tab === 'air' ? (
         loading && !air ? <div className="mono">Loading…</div>
         : !air || !air.rows.length ? <div className="mono" style={{ color: 'var(--text-3)' }}>Nothing scheduled to air in this period.</div>
         : (

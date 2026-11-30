@@ -460,6 +460,7 @@ export const api = {
   productionReport: (qs = '') => vcReq('/report/production' + qs),
   episodeStatus: (clientId) => vcReq('/episode-status' + (clientId ? `?clientId=${encodeURIComponent(clientId)}` : '')),
   airSchedule: (qs = '') => vcReq('/report/air-schedule' + qs),
+  episodeReport: (qs = '') => vcReq('/report/episodes' + qs),
   billingOverview: (qs = '') => vcReq('/billing/overview' + qs),
   setCastApproval: (id, railwayVideoId, status, title, extra) =>
     vcReq(`/clients/${id}/casts/approval`, { method: "POST", body: JSON.stringify({ railwayVideoId, status, title, ...(extra ? { approvalMethod: extra.method, approvalMethodNote: extra.note } : {}) }) }),
@@ -606,6 +607,7 @@ export const api = {
   messageRecipients: () => vcReq('/accounts/messages/recipients'),
   sendMessage: (toUserId, message) => vcReq('/accounts/messages', { method: 'POST', body: JSON.stringify({ toUserId, message }) }),
   deleteMessage: (id) => vcReq(`/accounts/messages/${id}`, { method: 'DELETE' }),
+  archiveMessages: (ids, archived = true) => vcReq('/accounts/messages/archive', { method: 'POST', body: JSON.stringify({ ids, archived }) }),
   changeMyPassword: (currentPassword, newPassword) => vcReq('/me/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
   myNotifications: () => vcReq('/me/notifications'),
   dismissNotification: (id) => vcReq(`/me/notifications/${id}/read`, { method: 'POST' }),
