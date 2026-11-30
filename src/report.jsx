@@ -240,12 +240,16 @@ export function ProductionReportView() {
 
   return (
     <div className="fade-in report-root" style={{ padding: 'var(--pad)', minWidth: 0 }}>
-      <style>{`@media print {
-        .side, .topbar, .report-noprint { display: none !important; }
-        .shell, .main, body { background: #fff !important; }
-        .report-root { max-width: none !important; padding: 0 !important; }
-        .report-root th, .report-root td { position: static !important; box-shadow: none !important; }
-        .report-root table { min-width: 0 !important; }
+      <style>{`@page { size: landscape; margin: 8mm; }
+      @media print {
+        .side, .topbar, .hd, .wood, .report-noprint { display: none !important; }
+        html, body, #root, .shell, .main, .view { display: block !important; width: auto !important; height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
+        .report-root { max-width: none !important; width: auto !important; padding: 0 !important; }
+        .report-root table { width: 100% !important; min-width: 0 !important; }
+        .report-root th, .report-root td { position: static !important; box-shadow: none !important; white-space: normal !important; min-width: 0 !important; max-width: none !important; font-size: 8.5px !important; padding: 3px 4px !important; overflow-wrap: anywhere; }
+        .report-root td div, .report-root td span { max-width: none !important; white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }
+        .report-root tr { break-inside: avoid; }
+        .report-root thead { display: table-header-group; }
         .report-scroll { max-height: none !important; overflow: visible !important; }
         .report-card { break-inside: avoid; box-shadow: none !important; }
       }`}</style>
