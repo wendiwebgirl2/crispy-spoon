@@ -107,17 +107,12 @@ const FOLLOW_NOTE = {
   removed: 'Its passage was cut or rewritten in the longform, so it was not updated. Choose new text.',
   too_long: 'The updated passage is over the shortform limit, so it was not changed. Trim it.',
 };
-// Timeliness + shortform auto-fix notes (server: lib/timeliness.js).
+// Shortform auto-fix notes (server: lib/timeliness.js). Season notes from the
+// removed season check (2026-11-30) are hidden.
 const fmtAir = (iso) => { try { return new Date(String(iso).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }); } catch { return iso; } };
 const airLabel = (a) => (a && a.date ? `${a.basis === 'planner' ? '' : '~'}${fmtAir(a.date)}${a.basis === 'planner' ? ' (Planner)' : ' (projected)'}` : '');
 const autoFixText = (f) => {
   const q = (arr) => (arr || []).map((t) => `“${t}”`).join(', ');
-  const air = f.air ? airLabel({ date: f.air, basis: f.basis }) : '';
-  if (f.kind === 'season') {
-    return f.fixed
-      ? `Auto-fixed: rewrote the out-of-season reference ${q(f.terms)} because this airs ${air}.${f.note ? ` ${f.note}` : ''}`
-      : `Season mismatch: mentions ${q(f.terms)} but airs ${air}. ${f.note || ''}`;
-  }
   if (f.kind === 'shortform') {
     const parts = [];
     if (f.fixed && f.removed) parts.push(`Auto-fixed: removed “${f.removed}” from the start so the clip stands on its own.`);
@@ -127,7 +122,7 @@ const autoFixText = (f) => {
   }
   return f.note || '';
 };
-const readAutoFix = (h) => { try { const a = JSON.parse(h.auto_fix || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+const readAutoFix = (h) => { try { const a = JSON.parse(h.auto_fix || '[]'); return Array.isArray(a) ? a.filter((f) => f && f.kind !== 'season') : []; } catch { return []; } };
 const epPrefix = (s) => { const n = String(s.episode_number || '').trim().replace(/^E/i, ''); return n && !/^E\d+\s*[-–]/i.test(String(s.title || '').trim()) ? `E${n} - ` : ''; };
 const castTitleFor = (s) => `${epPrefix(s)}${typePrefix(s.channel, s.variant)}: ${(s.title && s.title.trim()) || (s.topic && s.topic.trim()) || 'Untitled'}`;
 
@@ -223,6 +218,7 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
   const [swapPreview, setSwapPreview] = useState(null);
   const [swapBusy, setSwapBusy] = useState(false);
   const [swapErr, setSwapErr] = useState('');
+  const [swapReason, setSwapReason] = useState('');   // required: why the episodes are being swapped
   // Episode holds: pause an episode (later ones move up a number) until a date.
   const [holds, setHolds] = useState([]);
   const [holdOpen, setHoldOpen] = useState(false);
@@ -231,7 +227,7 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
   const [holdPreview, setHoldPreview] = useState(null);
   const [holdBusy, setHoldBusy] = useState(false);
   const [holdErr, setHoldErr] = useState('');
-  const [timingBusy, setTimingBusy] = useState(false);
+  const [holdReason, setHoldReason] = useState('');   // required: why the episode is going on hold
   const [castAvatars, setCastAvatars] = useState([]);       // [{ id, name, _token }]
   const [castAvatarId, setCastAvatarId] = useState(null);
   const [castLoadingAv, setCastLoadingAv] = useState(false);
@@ -667,10 +663,10 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
   const runSwap = async () => {
     setSwapBusy(true); setSwapErr('');
     try {
-      const r = await api.swapEpisodes(clientId, swapA, swapB);
+      const r = await api.swapEpisodes(clientId, swapA, swapB, false, swapReason.trim());
       await refreshHistory();
-      setSwapOpen(false); setSwapA(''); setSwapB('');
-      setBatchMsg(`Swapped E${swapA} and E${swapB}.${r.unpaired && r.unpaired.length ? ' Some pieces had no match on the other episode and kept their air dates.' : ''} Timing is being re-checked for both.`);
+      setSwapOpen(false); setSwapA(''); setSwapB(''); setSwapReason('');
+      setBatchMsg(`Swapped E${swapA} and E${swapB}.${r.unpaired && r.unpaired.length ? ' Some pieces had no match on the other episode and kept their air dates.' : ''}`);
     } catch (e) { setSwapErr(e.message); } finally { setSwapBusy(false); }
   };
   useEffect(() => {
@@ -683,35 +679,23 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
   const runHold = async () => {
     setHoldBusy(true); setHoldErr('');
     try {
-      const r = await api.holdEpisode(clientId, holdEp, { until: holdUntil || null });
+      const r = await api.holdEpisode(clientId, holdEp, { until: holdUntil || null, note: holdReason.trim() });
       await refreshHistory();
-      setHoldOpen(false); setHoldEp(''); setHoldUntil('');
+      setHoldOpen(false); setHoldEp(''); setHoldUntil(''); setHoldReason('');
       setBatchMsg(`E${r.ep} is on hold${r.until ? ` until ${fmtAir(r.until)}` : ''}.${r.shifts && r.shifts.length ? ` ${r.shifts.length} later episode${r.shifts.length === 1 ? '' : 's'} moved up one number.` : ''}`);
     } catch (e) { setHoldErr(e.message); } finally { setHoldBusy(false); }
   };
   const resumeHeld = async (hold) => {
-    if (!window.confirm(`Bring “${hold.topic || 'this episode'}” back now? It takes the next free episode number at the end of the queue, and its timing is re-checked.`)) return;
+    if (!window.confirm(`Bring “${hold.topic || 'this episode'}” back now? It takes the next free episode number at the end of the queue.`)) return;
     try {
       const r = await api.resumeHold(clientId, hold.id);
-      setBatchMsg(`Back from hold as E${r.ep}. Checking its timing…`);
+      setBatchMsg(`Back from hold as E${r.ep}.`);
       await refreshHistory();
       setTimeout(refreshHistory, 15000);
     } catch (e) { setErr(e.message); }
   };
   const changeHoldDate = async (hold, until) => {
     try { await api.setHoldUntil(clientId, hold.id, until); await refreshHistory(); } catch (e) { setErr(e.message); }
-  };
-  const runTimingCheck = async () => {
-    setTimingBusy(true); setErr(''); setBatchMsg('Checking timing on every unaired script…');
-    try {
-      const r = await api.timelinessCheck(clientId);
-      const bits = [];
-      if (r.seasonFixed) bits.push(`${r.seasonFixed} auto-fixed for season`);
-      if (r.seasonFlagged) bits.push(`${r.seasonFlagged} flagged (couldn't auto-fix — check them)`);
-      if (r.shortformsUpdated) bits.push(`${r.shortformsUpdated} shortform${r.shortformsUpdated === 1 ? '' : 's'} given a “This week…” opener`);
-      setBatchMsg(bits.length ? `Timing check: ${bits.join(' · ')}.` : 'Timing check: nothing out of season.');
-      await refreshHistory();
-    } catch (e) { setBatchMsg(''); setErr('Timing check failed: ' + (e.message || e)); } finally { setTimingBusy(false); }
   };
   const saveEdit = async () => {
     try {
@@ -992,7 +976,6 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
             )}
             {swapChoices.length > 1 && <button className="btn sm" onClick={() => setSwapOpen(true)}>Swap episodes</button>}
             {swapChoices.length > 0 && <button className="btn sm" onClick={() => setHoldOpen(true)} title="Pause an episode for later — later episodes move up a number">Put on hold</button>}
-            {history.length > 0 && <button className="btn sm" disabled={timingBusy} onClick={runTimingCheck} title="Check every unaired script against its expected air date, and give shortforms their “This week…” opener">{timingBusy ? 'Checking…' : 'Check timing'}</button>}
             <span className="mono">{history.length} on file</span>
           </div>
         </div>
@@ -1028,12 +1011,13 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
                     <Icon name="close" size={12} />
                   </span>
                 </span>
-                <span className="mono" style={{ color: 'var(--text-4)', fontSize: 12 }}>{g.air ? <span title="Expected air date — scripts are checked for season against this date">airs {airLabel(g.air)} · </span> : null}{g.date ? String(g.date).slice(0, 10) : ''} · {g.items.length} {g.items.length === 1 ? 'script' : 'scripts'}</span>
+                <span className="mono" style={{ color: 'var(--text-4)', fontSize: 12 }}>{g.air ? <span title="Expected air date (from the Planner, or projected from the cadence)">airs {airLabel(g.air)} · </span> : null}{g.date ? String(g.date).slice(0, 10) : ''} · {g.items.length} {g.items.length === 1 ? 'script' : 'scripts'}</span>
               </button>
               {open && (
               <div className="col" style={{ gap: 8, padding: '0 14px 14px' }}>
                 {g.hold && (
                   <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '8px 10px', border: '1px dashed var(--warn)', borderRadius: 'var(--r-md)' }}>
+                    {g.hold.note && <div style={{ width: '100%', fontSize: 12.5, color: 'var(--text-2)' }}><strong>Reason:</strong> {g.hold.note}{g.hold.held_by ? ` (${g.hold.held_by})` : ''}</div>}
                     <span style={{ fontSize: 12.5, color: 'var(--text-2)' }}>On hold. Comes back automatically on</span>
                     <input type="date" className="input" value={g.hold.hold_until || ''} onChange={(e) => changeHoldDate(g.hold, e.target.value)} style={{ ...inputStyle, padding: '4px 8px' }} />
                     <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>(leave blank to keep it until you resume it)</span>
@@ -1325,10 +1309,15 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
               </div>
             )}
             {swapPreview && swapPreview.blockers.map((b) => <div key={b} className="mono" style={{ color: 'var(--err)', fontSize: 12 }}>{b}</div>)}
+            <label className="col" style={{ gap: 4 }}>
+              <span className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }}>Reason for the swap (required)</span>
+              <textarea className="input" rows={2} value={swapReason} onChange={(e) => setSwapReason(e.target.value)} maxLength={300}
+                placeholder="e.g. Client asked to run the holiday episode first" style={{ ...inputStyle, resize: 'vertical' }} />
+            </label>
             {swapErr && <div className="mono" style={{ color: 'var(--err)', fontSize: 12 }}>{swapErr}</div>}
             <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
               <button className="btn sm" disabled={swapBusy} onClick={() => setSwapOpen(false)}>Cancel</button>
-              <button className="btn primary sm" disabled={swapBusy || !swapPreview || swapPreview.blockers.length > 0} onClick={runSwap}>{swapBusy ? 'Swapping…' : 'Swap'}</button>
+              <button className="btn primary sm" disabled={swapBusy || !swapPreview || swapPreview.blockers.length > 0 || !swapReason.trim()} title={!swapReason.trim() ? 'Add the reason first' : undefined} style={!swapReason.trim() ? { opacity: 0.5 } : undefined} onClick={runSwap}>{swapBusy ? 'Swapping…' : 'Swap'}</button>
             </div>
           </div>
         </div>
@@ -1359,15 +1348,20 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
             )}
             {holdPreview && !holdPreview.blockers.length && (
               <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
-                Its scripts, approvals, casts and images stay together, just without a number. {holdUntil ? `On ${fmtAir(holdUntil)} it comes back` : 'When you resume it, it comes back'} as the next episode at the end of the queue and is checked again for season. Check any thumbnails with the number printed on them.
+                Its scripts, approvals, casts and images stay together, just without a number. {holdUntil ? `On ${fmtAir(holdUntil)} it comes back` : 'When you resume it, it comes back'} as the next episode at the end of the queue. Check any thumbnails with the number printed on them.
               </div>
             )}
             {holdPreview && (holdPreview.warnings || []).map((w) => <div key={w} className="mono" style={{ color: 'var(--warn)', fontSize: 12 }}>{w}</div>)}
             {holdPreview && holdPreview.blockers.map((b) => <div key={b} className="mono" style={{ color: 'var(--err)', fontSize: 12 }}>{b}</div>)}
+            <label className="col" style={{ gap: 4 }}>
+              <span className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }}>Reason for the hold (required)</span>
+              <textarea className="input" rows={2} value={holdReason} onChange={(e) => setHoldReason(e.target.value)} maxLength={500}
+                placeholder="e.g. Waiting on the client's new pricing" style={{ ...inputStyle, resize: 'vertical' }} />
+            </label>
             {holdErr && <div className="mono" style={{ color: 'var(--err)', fontSize: 12 }}>{holdErr}</div>}
             <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
               <button className="btn sm" disabled={holdBusy} onClick={() => setHoldOpen(false)}>Cancel</button>
-              <button className="btn primary sm" disabled={holdBusy || !holdPreview || holdPreview.blockers.length > 0} onClick={runHold}>{holdBusy ? 'Holding…' : 'Put on hold'}</button>
+              <button className="btn primary sm" disabled={holdBusy || !holdPreview || holdPreview.blockers.length > 0 || !holdReason.trim()} title={!holdReason.trim() ? 'Add the reason first' : undefined} style={!holdReason.trim() ? { opacity: 0.5 } : undefined} onClick={runHold}>{holdBusy ? 'Holding…' : 'Put on hold'}</button>
             </div>
           </div>
         </div>

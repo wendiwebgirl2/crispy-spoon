@@ -276,19 +276,17 @@ const PlannerView = ({ activeClientId, onSelectClient, onCastScript, onBackToStu
       setApproved(scr.filter((s) => s.status === 'approved'));
       const epsArr = Array.isArray(eps) ? eps : (eps.episodes || []);
       const itArr = Array.isArray(it) ? it : (it.items || []);
-      // A stitched episode (video or audio) is distributable once the client has approved it
-      // (with or without changes) OR it was added to the planner by hand with "Add to planner".
+      // Every finished episode (stitched video or audio) is distributable. Only scripts need
+      // client approval; emailing a cast or episode to the client is optional (2026-11-30).
       // Distribute is only for episodes with nothing planned yet: once any post is
       // scheduled or posted it moves to "Scheduled / posted" below (still editable
       // there), and once it has an air date it moves to "Marked aired".
-      const linked = new Set(itArr.filter((i) => i.episode_id).map((i) => i.episode_id));
       const planned = new Set(itArr.filter((i) => i.episode_id && ALL_POST_CHANNELS.some((s) => s.key === i.channel) && (i.status === 'scheduled' || i.status === 'delivered')).map((i) => i.episode_id));
       // A static post is ready to schedule once it has at least one image.
       const finished = (e) => (isStaticEp(e) ? e.staticCount > 0 : (e.hasVideo || e.hasOutput));
-      const cleared = (e) => isStaticEp(e) || e.approval_status === 'approved' || e.approval_status === 'approved_with_changes' || linked.has(e.id);
-      setEpisodes(epsArr.filter((e) => finished(e) && cleared(e) && !e.air_date && !planned.has(e.id)));
-      setPlannedEps(epsArr.filter((e) => finished(e) && cleared(e) && !e.air_date && planned.has(e.id)));
-      setAiredEps(epsArr.filter((e) => finished(e) && cleared(e) && e.air_date));
+      setEpisodes(epsArr.filter((e) => finished(e) && !e.air_date && !planned.has(e.id)));
+      setPlannedEps(epsArr.filter((e) => finished(e) && !e.air_date && planned.has(e.id)));
+      setAiredEps(epsArr.filter((e) => finished(e) && e.air_date));
     }).catch((e) => setErr(e.message || 'Could not load planner.')).finally(() => setLoading(false));
   };
   useEffect(() => { load(); }, [cid]);
@@ -486,7 +484,7 @@ const PlannerView = ({ activeClientId, onSelectClient, onCastScript, onBackToStu
       <div className="card card-pad" style={{ marginBottom: 14 }}>
         <div className="label" style={{ marginBottom: 10 }}>DISTRIBUTE AN EPISODE <span style={{ color: 'var(--text-4)' }}>({episodes.length})</span></div>
         {episodes.length === 0 ? (
-          <div className="mono" style={{ color: 'var(--text-4)' }}>Nothing waiting to be scheduled — an episode appears here once it's stitched and approved by the client (or you click “Add to planner” on it), and leaves as soon as a post for it is scheduled.</div>
+          <div className="mono" style={{ color: 'var(--text-4)' }}>Nothing waiting to be scheduled — an episode appears here as soon as it's stitched (client approval isn't needed), and leaves as soon as a post for it is scheduled.</div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 10 }}>
             {episodes.map((epi) => {
@@ -499,7 +497,6 @@ const PlannerView = ({ activeClientId, onSelectClient, onCastScript, onBackToStu
                       <span className="mono" style={{ fontSize: 11, color: 'var(--text-3)' }}>static post · {epi.staticCount} image{epi.staticCount === 1 ? '' : 's'}</span>
                     ) : (
                       <>
-                        {epi.approval_status !== 'approved' && epi.approval_status !== 'approved_with_changes' && <span className="mono" style={{ fontSize: 11, color: 'var(--warn)' }}>awaiting client approval</span>}
                         <span className="mono" style={{ fontSize: 11, color: epi.feedInclude ? 'var(--ok)' : 'var(--text-4)' }}>{epi.feedInclude ? '● podcast feed' : '○ feed off'}</span>
                       </>
                     )}

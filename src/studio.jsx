@@ -1283,7 +1283,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                 </div>
               )}
             </div>
-            <SendReviewModal open={!!sendCast} title={sendCast ? (sendCast.title || '') : ''} busy={sendingCast} onSend={doSendCast} onClose={() => setSendCast(null)} />
+            <SendReviewModal optional open={!!sendCast} title={sendCast ? (sendCast.title || '') : ''} busy={sendingCast} onSend={doSendCast} onClose={() => setSendCast(null)} />
 
 
             {editCast && (
@@ -2257,7 +2257,7 @@ const CastCard = ({ video, avatars = [], meta, onRename, onEdit, onDelete, onDow
         {ready && (
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             {onStitch && <button className="btn sm primary" onClick={onStitch}><Icon name="studio" size={12} /> Stitch an episode</button>}
-            {onSend && <button className="btn sm" onClick={onSend}><Icon name="send" size={12} /> {(meta || {}).approval_sent_at ? 'Resend for preview' : 'Send for preview'}</button>}
+            {onSend && <button className="btn sm" onClick={onSend}><Icon name="send" size={12} /> {(meta || {}).approval_sent_at ? 'Email to client again' : 'Email to client'}</button>}
           </div>
         )}
       </div>

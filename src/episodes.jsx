@@ -996,7 +996,7 @@ function EpisodeEditor({ cid, epId, onChange, assetsBump, scripts }) {
             {full.approval_status === 'changes_requested' && (
               <button className="btn sm" disabled={busy === 'verify'} onClick={verifyChanges} style={{ borderColor: 'var(--warn)', color: 'var(--warn)' }}><Icon name="check" size={12} /> Changes verified</button>
             )}
-            <button className="btn sm" disabled={busy === 'send'} onClick={() => { setErr(''); setShowSend(true); }}><Icon name="send" size={12} /> {busy === 'send' ? 'Sending…' : (full.approval_sent_at ? 'Resend to client' : 'Send to client')}</button>
+            <button className="btn sm" disabled={busy === 'send'} onClick={() => { setErr(''); setShowSend(true); }}><Icon name="send" size={12} /> {busy === 'send' ? 'Sending…' : (full.approval_sent_at ? 'Email to client again' : 'Email to client')}</button>
             <button className="btn sm" disabled={busy === 'planner'} onClick={addToPlanner}><Icon name="history" size={12} /> Add to planner</button>
           </div>
           {/* Air date/time — record when the episode aired or was distributed. */}
@@ -1022,7 +1022,7 @@ function EpisodeEditor({ cid, epId, onChange, assetsBump, scripts }) {
       <NotesThread clientId={cid} episodeId={epId} />
 
       <ApprovalMethodModal open={askApprove} title={epTitle(full)} busy={busy === 'approve'} onClose={() => setAskApprove(false)} onConfirm={async (x) => { setAskApprove(false); await doApprove(x); }} />
-      <SendReviewModal open={showSend} title={epTitle(full)} busy={busy === 'send'} onSend={doSend} onClose={() => setShowSend(false)} />
+      <SendReviewModal optional open={showSend} title={epTitle(full)} busy={busy === 'send'} onSend={doSend} onClose={() => setShowSend(false)} />
 
       <YourAvatars cid={cid} />
     </div>

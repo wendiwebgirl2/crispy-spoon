@@ -24,6 +24,37 @@ function fmtTime(t) {
 }
 
 const KIND_LABEL = { script: 'Script', cast: 'Cast', episode: 'Episode', distribution: 'Distribution' };
+// Approval / planner status codes -> plain words.
+const STATUS_LABEL = {
+  pending: 'Sent for review', changes_requested: 'Changes requested', changes_completed: 'Changes made',
+  approved: 'Approved', approved_with_changes: 'Approved with changes', in_production: 'In production',
+  none: 'Not sent', draft: 'Not sent', scheduled: 'Scheduled', delivered: 'Posted', done: 'Finished',
+};
+// Artwork is late when uploaded after the planned air date, or still missing
+// once that date has passed. Only rows with an artwork slot (LF / SF1-3) count.
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const localDay = (utc) => { if (!utc) return ''; const d = new Date(String(utc).replace(' ', 'T') + 'Z'); if (isNaN(d)) return String(utc).slice(0, 10); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const artLate = (at, air) => !!air && (at ? localDay(at) > air : todayIso() > air);
+function ArtCell({ it }) {
+  if (!it.artworkSlot) return <span style={{ color: 'var(--text-4)' }}>—</span>;
+  const one = (at, approx, label) => {
+    const late = artLate(at, it.airDate);
+    return (
+      <div style={{ color: late ? 'var(--err, #c0392b)' : (at ? 'var(--text)' : 'var(--warn)') }}
+        title={approx ? 'Set directly in the stitcher; this is the image file date (no upload time was recorded)' : undefined}>
+        {label ? <span style={{ color: 'var(--text-4)' }}>{label} </span> : null}
+        {at ? `${approx ? '~' : ''}${fmt(at)}` : 'Not uploaded'}{late ? ' · late' : ''}
+      </div>
+    );
+  };
+  return (
+    <>
+      {one(it.artworkAt, it.artworkApprox, it.artworkSlot === 'lf' ? 'LF' : null)}
+      {it.artworkSlot === 'lf' && one(it.podArtAt, it.podArtApprox, 'Pod')}
+    </>
+  );
+}
+const statusLabel = (it) => STATUS_LABEL[it.status] || String(it.status || '—').replace(/_/g, ' ');
 
 // Click-to-sort columns. Blank values always sort last; dates sort as dates
 // because they are ISO-ish strings, text sorts case-insensitively.
@@ -31,6 +62,7 @@ const PROD_COLS = [
   { k: 'title', label: 'Piece' }, { k: 'pieceType', label: 'Piece type' }, { k: 'kind', label: 'Stage' }, { k: 'jobNumber', label: 'Job #' },
   { k: 'startedAt', label: 'Started' }, { k: 'sentAt', label: 'Sent' }, { k: 'approvedAt', label: 'Approved' },
   { k: 'changesAt', label: 'Changes' }, { k: 'finishedAt', label: 'Completed' }, { k: 'status', label: 'Status' },
+  { k: 'airDate', label: 'Air date' }, { k: 'artworkAt', label: 'Artwork uploaded' },
 ];
 const AIR_COLS = [
   { k: 'date', label: 'Air date' }, { k: 'time', label: 'Time' }, { k: 'channel', label: 'Channel' },
@@ -207,7 +239,7 @@ export function ProductionReportView() {
               </div>
               {/* Capped height so the sideways scrollbar is always on screen. */}
               <div className="report-scroll" style={{ overflow: 'auto', maxHeight: '70vh' }}>
-                <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 1180 }}>
+                <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 1460 }}>
                   <thead><tr>
                     {PROD_COLS.map((col) => sortTh(col, prodSort, setProdSort, col.k === 'title' ? { ...stick, top: 0, zIndex: 3, minWidth: 260 } : null))}
                   </tr></thead>
@@ -219,11 +251,13 @@ export function ProductionReportView() {
                         <td style={td}>{KIND_LABEL[it.kind] || it.kind}</td>
                         <td style={td}>{it.jobNumber || '—'}</td>
                         <td style={td}>{fmt(it.startedAt)}</td>
-                        <td style={td}>{fmt(it.sentAt)}</td>
+                        <td style={td} title={it.sentTo ? `Sent to ${it.sentTo}` : undefined}>{fmt(it.sentAt)}</td>
                         <td style={td}>{fmt(it.approvedAt)}</td>
                         <td style={td}>{fmt(it.changesAt)}</td>
                         <td style={td}>{fmt(it.finishedAt)}</td>
-                        <td style={{ ...td, whiteSpace: 'normal', minWidth: 160, color: it.finishedAt ? 'var(--ok)' : 'var(--text-3)' }}>{it.status}</td>
+                        <td style={{ ...td, whiteSpace: 'normal', minWidth: 160, color: it.finishedAt ? 'var(--ok)' : (it.status === 'pending' ? 'var(--warn)' : 'var(--text-3)') }}>{statusLabel(it)}</td>
+                        <td style={td}>{it.airDate ? fmtDay(it.airDate) : '—'}</td>
+                        <td style={{ ...td, whiteSpace: 'nowrap' }}><ArtCell it={it} /></td>
                       </tr>
                     ))}
                   </tbody>
