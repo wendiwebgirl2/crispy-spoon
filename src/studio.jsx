@@ -768,6 +768,10 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
     .map((a) => ({ id: a.id, label: (a._invite || a.name || a.contact) + (a._hedra ? ' (Hedra)' : '') }));
   const wordCount = script.trim().split(/\s+/).filter(Boolean).length;
   const estSeconds = Math.max(5, Math.round(wordCount / 2.5));
+  // Hedra rejects a voice track over ~60s ("input.audio: audio must be at most 60.15s").
+  // Warn early, with a small margin, since the estimate is approximate.
+  const HEDRA_MAX_SEC = 60;
+  const hedraTooLong = isHedra && estSeconds > HEDRA_MAX_SEC - 3;
   const estCost = (estSeconds * HEYGEN_EST_PER_SEC).toFixed(2);
   // Hedra: rough price = Hedra's published per-second rate (from the model's
   // price text) x estimated length. The exact price is in the pre-render check.
@@ -1064,7 +1068,13 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
         motion_prompt: promptFor(deliveryText), ...hedraFields(),
       });
       setHedraPrep(r);
-    } catch (e) { setHedraPrepErr(e.message || 'Could not get the Hedra price.'); }
+    } catch (e) {
+      const msg = e.message || 'Could not get the Hedra price.';
+      const lim = /audio must be at most ([\d.]+)\s*s/i.exec(msg);
+      setHedraPrepErr(lim
+        ? `Too long for Hedra: the voice track is over its ${Math.floor(Number(lim[1]))}-second limit. Shorten the script (about ${Math.floor((Number(lim[1]) - 4) * 2.5)} words or fewer) or cast it with HeyGen.`
+        : msg);
+    }
     finally { setHedraPrepBusy(false); }
   };
   const takeClean = isHedra && hedraClean;
@@ -1234,6 +1244,11 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                   <span className="label">SCRIPT</span>
                   <span className="mono">{wordCount} words · ~{estSeconds}s · {isHedra ? (hedraEst ? '~$' + hedraEst.cost : 'Hedra price before paying') : '$' + estCost}</span>
                 </div>
+                {hedraTooLong && (
+                  <div className="mono" style={{ fontSize: 12, color: 'var(--accent)', marginBottom: 8 }}>
+                    ⚠ About {estSeconds}s — Hedra only accepts up to {HEDRA_MAX_SEC}s of audio. Shorten the script (to about {Math.floor((HEDRA_MAX_SEC - 4) * 2.5)} words) or cast it with HeyGen.
+                  </div>
+                )}
                 <textarea
                   ref={scriptRef}
                   className="textarea"
