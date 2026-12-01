@@ -397,7 +397,9 @@ async function vcReq(pathname, opts = {}) {
   }
   if (res.status === 401) {
     // session expired or not signed in — bounce to the login page
-    window.location.href = "/login.html";
+    // Keep the section the link pointed at (e.g. #record) through sign-in.
+    const next = (window.location.hash || '').slice(1);
+    window.location.href = "/login.html" + (/^[a-z-]{1,30}$/.test(next) ? "?next=" + next : "");
     throw new Error("Not authenticated");
   }
   if (res.status === 204) return null;
@@ -579,6 +581,8 @@ export const api = {
   deleteScript: (id, sid) => vcReq(`/clients/${id}/scripts/${sid}`, { method: "DELETE" }),
   // Who delivers the episode: 'avatar' | 'ugc_video' | 'ugc_voice' (applies to the whole episode set).
   setProductionMode: (id, sid, mode) => vcReq(`/clients/${id}/scripts/${sid}/production-mode`, { method: "PUT", body: JSON.stringify({ mode }) }),
+  // Email the client that a client-recorded episode is ready to record (link opens portal → Record).
+  sendRecordRequest: (id, sid, email, note) => vcReq(`/clients/${id}/scripts/${sid}/send-record`, { method: "POST", body: JSON.stringify({ ...(email ? { email } : {}), ...(note ? { note } : {}) }) }),
   sendScriptApproval: (id, sid, email, note) => vcReq(`/clients/${id}/scripts/${sid}/send-approval`, { method: "POST", body: JSON.stringify({ ...(email ? { email } : {}), ...(note ? { note } : {}) }) }),
   reviseScript: (id, sid, instruction, provider) => vcReq(`/clients/${id}/scripts/${sid}/revise`, { method: "POST", body: JSON.stringify({ instruction, provider }) }),
   // Duplicates the script's whole set into Spanish as a new set with its own approval.

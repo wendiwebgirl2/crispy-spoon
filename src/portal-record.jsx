@@ -345,10 +345,10 @@ function EpisodeRecorder({ ep: initial, onBack, onChanged }) {
           <div style={{ position: 'relative', background: '#000', borderRadius: 'var(--r-sm)', overflow: 'hidden', aspectRatio: video ? '16 / 9' : 'auto', minHeight: video ? 0 : 90, marginBottom: 10 }}>
             {phase === 'preview' || phase === 'uploading'
               ? (video
-                ? <video src={take && take.url} controls playsInline style={{ width: '100%', height: '100%', display: 'block' }} />
+                ? <video key={'take-' + (take ? take.url : 'none')} src={take && take.url} controls playsInline style={{ width: '100%', height: '100%', display: 'block' }} />
                 : <div style={{ padding: 20 }}><audio src={take && take.url} controls style={{ width: '100%' }} /></div>)
               : (video
-                ? <video ref={camRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)', display: 'block' }} />
+                ? <video key="live-camera" ref={camRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)', display: 'block' }} />
                 : <div style={{ padding: 24, display: 'flex', alignItems: 'center', gap: 12 }}>
                     <Icon name="mic" size={20} style={{ color: '#f5f0e6' }} />
                     <div style={{ flex: 1, height: 10, background: '#333', borderRadius: 5, overflow: 'hidden' }}>

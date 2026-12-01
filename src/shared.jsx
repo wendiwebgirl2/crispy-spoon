@@ -565,7 +565,9 @@ function ApprovalMethodModal({ open, title, busy, onConfirm, onClose }) {
 }
 
 // optional = casts / episodes: emailing them is a courtesy; nothing waits on the reply.
-function SendReviewModal({ open, title, busy, onSend, onClose, optional = false }) {
+// heading / hint / sendLabel let other "email the client" flows reuse this box
+// (e.g. "Send to client to record") with their own wording.
+function SendReviewModal({ open, title, busy, onSend, onClose, optional = false, heading, hint, sendLabel }) {
   const [email, setEmail] = React.useState('');
   const [note, setNote] = React.useState('');
   if (!open) return null;
@@ -577,8 +579,8 @@ function SendReviewModal({ open, title, busy, onSend, onClose, optional = false 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(20,17,15,0.55)', display: 'grid', placeItems: 'center', padding: 24, zIndex: 200 }}>
       <div onClick={(e) => e.stopPropagation()} className="card card-pad" style={{ width: 'min(460px, 96vw)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="label">{optional ? 'Email to client' : 'Send for review'}{title ? ' · ' + title : ''}</div>
-        {optional && <div className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }}>Optional. The client gets a link to watch and comment; production and publishing don't wait for a reply.</div>}
+        <div className="label">{heading || (optional ? 'Email to client' : 'Send for review')}{title ? ' · ' + title : ''}</div>
+        {(hint || optional) && <div className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }}>{hint || "Optional. The client gets a link to watch and comment; production and publishing don't wait for a reply."}</div>}
         <label className="col" style={{ gap: 4 }}>
           <span className="mono" style={{ color: 'var(--text-4)' }}>Client email <span style={{ opacity: 0.7 }}>(optional — blank uses the brief contact)</span></span>
           <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="client@example.com" style={fld} />
@@ -589,7 +591,7 @@ function SendReviewModal({ open, title, busy, onSend, onClose, optional = false 
         </label>
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button className="btn sm" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="btn primary sm" onClick={() => onSend(email.trim(), note.trim())} disabled={busy}><Icon name="send" size={12} /> {busy ? 'Sending…' : (optional ? 'Send email' : 'Send for review')}</button>
+          <button className="btn primary sm" onClick={() => onSend(email.trim(), note.trim())} disabled={busy}><Icon name="send" size={12} /> {busy ? 'Sending…' : (sendLabel || (optional ? 'Send email' : 'Send for review'))}</button>
         </div>
       </div>
     </div>
