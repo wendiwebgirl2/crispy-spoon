@@ -615,6 +615,7 @@ export const api = {
   dismissNotification: (id) => vcReq(`/me/notifications/${id}/read`, { method: 'POST' }),
   getAutoArchive: () => vcReq('/settings/auto-archive'),
   setAutoArchive: (enabled) => vcReq('/settings/auto-archive', { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  getDiskUsage: () => vcReq('/settings/disk'),
   // ---- client portal (role='client' accounts; scoped server-side to their one client) ----
   portalSummary: () => vcReq('/portal/summary'),
   portalNeedsApproval: () => vcReq('/portal/needs-approval'),

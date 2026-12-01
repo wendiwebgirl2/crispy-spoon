@@ -1804,8 +1804,27 @@ function EpisodesView({ activeClientId, episodeRequest, onEpisodeRequestConsumed
                   <div key={a.id} className="card" style={{ padding: 8, background: 'var(--surface)' }}>
                     <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
                       <div style={{ fontSize: 12.5, fontWeight: 600 }}>{a.episode_number ? `E${String(a.episode_number).replace(/^E/i, '')} - ` : ''}{a.title || '(untitled)'}</div>
-                      {a.zip_path && <a className="btn sm" href={ep.archiveZipUrl(cid, a.id)} style={{ flexShrink: 0 }}>Download .zip</a>}
+                      {a.zip_path && (
+                        <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                          <a className="btn sm" href={ep.archiveZipUrl(cid, a.id)}>Download .zip</a>
+                          <button className="btn sm" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
+                            title="Delete the zip from the server now. The log entry stays."
+                            onClick={async () => {
+                              if (!window.confirm('Delete this archive zip from the server? Download a copy first if you want to keep one. This can’t be undone.')) return;
+                              try { await ep.deleteArchiveZip(cid, a.id); } catch (e) { window.alert('Could not delete: ' + e.message); }
+                              loadArchiveLog();
+                            }}>Delete zip</button>
+                        </div>
+                      )}
                     </div>
+                    {a.zip_path && a.zip_expires_at && (
+                      <div className="mono" style={{ color: 'var(--gold-2)', fontSize: 11, marginTop: 2 }}>
+                        Zip kept on the server until {String(a.zip_expires_at).slice(0, 10)}, then deleted automatically — download a copy to keep it.
+                      </div>
+                    )}
+                    {!a.zip_path && a.zip_deleted_at && (
+                      <div className="mono" style={{ color: 'var(--text-4)', fontSize: 11, marginTop: 2 }}>Zip deleted from the server {String(a.zip_deleted_at).slice(0, 10)}</div>
+                    )}
                     <div className="mono" style={{ color: 'var(--text-4)', fontSize: 11, marginTop: 2 }}>
                       {a.job_number ? `Job ${a.job_number} · ` : ''}archived {String(a.archived_at || '').slice(0, 10)}{a.archived_by ? ' by ' + a.archived_by : ''}
                     </div>
