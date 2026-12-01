@@ -252,6 +252,8 @@ function AutoArchiveSection() {
         automatically zip the videos/audio and scripts, mark the scripts archived, and remove the episodes from the
         active list — checked once a minute alongside the publish scheduler. Use "Check auto-archive" on an episode
         group in Episodes to preview what it would do before relying on it.
+        The client's own recordings (UGC takes) are deleted when their episode is archived, and archive zips are
+        deleted from the server automatically after 30 days — download any you want to keep from the Episodes archive log.
       </div>
       {enabled == null ? (
         <div className="mono" style={{ color: 'var(--text-4)' }}>Loading…</div>
@@ -260,6 +262,67 @@ function AutoArchiveSection() {
           <input type="checkbox" checked={enabled} disabled={busy} onChange={toggle} />
           <span className="mono" style={{ fontSize: 13 }}>{enabled ? 'On — episodes archive automatically once fully delivered' : 'Off — nothing is archived automatically'}</span>
         </label>
+      )}
+    </Section>
+  );
+}
+
+// Server disk: free space + what each data/ folder holds. Admin-only.
+const fmtBytes = (b) => {
+  const n = Number(b) || 0;
+  if (n >= 1e12) return (n / 1e12).toFixed(2) + ' TB';
+  if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
+  if (n >= 1e6) return (n / 1e6).toFixed(0) + ' MB';
+  return Math.round(n / 1e3) + ' KB';
+};
+const FOLDER_NOTE = {
+  episodes: 'episode media (slots, finished MP3/MP4)',
+  ugc: "clients' own recordings — deleted when the episode is archived",
+  archives: 'archive zips — deleted automatically after the retention period',
+  assets: 'brand assets (logos, music, backgrounds, fonts)',
+};
+function DiskUsageSection() {
+  const [me, setMe] = React.useState(null);
+  const [data, setData] = React.useState(null);
+  const [err, setErr] = React.useState('');
+  const load = React.useCallback(() => { api.getDiskUsage().then((r) => { setErr(''); setData(r); }).catch((e) => setErr(e.message)); }, []);
+  React.useEffect(() => { api.me().then(setMe).catch(() => setMe(null)); }, []);
+  React.useEffect(() => { if (me && me.role === 'admin') load(); }, [me, load]);
+  if (!me || me.role !== 'admin') return null;
+  const d = data && data.disk;
+  const usedPct = d && d.totalBytes ? Math.round(((d.totalBytes - d.freeBytes) / d.totalBytes) * 100) : null;
+  return (
+    <Section title="Server disk">
+      {err && <div className="mono" style={{ color: 'var(--accent)', marginBottom: 8 }}>{err}</div>}
+      {!data ? <div className="mono" style={{ color: 'var(--text-4)' }}>Loading…</div> : (
+        <>
+          {d && (
+            <div style={{ marginBottom: 12, maxWidth: 640 }}>
+              <div className="mono" style={{ fontSize: 13, marginBottom: 6 }}>
+                {fmtBytes(d.freeBytes)} free of {fmtBytes(d.totalBytes)} ({usedPct}% used)
+              </div>
+              <div style={{ height: 8, background: 'var(--surface-2)', borderRadius: 4, overflow: 'hidden', border: '1px solid var(--border)' }}>
+                <div style={{ width: `${usedPct}%`, height: '100%', background: usedPct >= 85 ? 'var(--accent)' : usedPct >= 70 ? 'var(--gold-2)' : 'var(--ok)' }} />
+              </div>
+            </div>
+          )}
+          <div className="col" style={{ gap: 4, maxWidth: 640 }}>
+            {data.folders.map((f) => (
+              <div key={f.name} className="row" style={{ gap: 10, fontSize: 13 }}>
+                <span className="mono" style={{ minWidth: 90 }}>{f.name}</span>
+                <span className="mono" style={{ minWidth: 70, textAlign: 'right' }}>{fmtBytes(f.bytes)}</span>
+                <span className="mono" style={{ color: 'var(--text-4)', fontSize: 12 }}>{FOLDER_NOTE[f.name] || ''}</span>
+              </div>
+            ))}
+            <div className="row" style={{ gap: 10, fontSize: 13 }}>
+              <span className="mono" style={{ minWidth: 90 }}>database</span>
+              <span className="mono" style={{ minWidth: 70, textAlign: 'right' }}>{fmtBytes(data.otherFilesBytes)}</span>
+            </div>
+          </div>
+          <div className="mono" style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 10 }}>
+            Archive zips are kept {data.archiveZipDays} days. <button className="btn sm" onClick={load} style={{ marginLeft: 6 }}>Refresh</button>
+          </div>
+        </>
       )}
     </Section>
   );
@@ -276,6 +339,7 @@ const SettingsView = ({ onOpenUser }) => {
       <UsersSection onOpenUser={onOpenUser} />
 
       <AutoArchiveSection />
+      <DiskUsageSection />
 
       <Section title="White-label">
         <Row k="Portal subdomain" v={<code className="mono" style={{ color: 'var(--text-2)' }}>portal.cuecreative.com</code>} />
