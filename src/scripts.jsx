@@ -199,6 +199,8 @@ const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClie
   const [history, setHistory] = useState([]);
   const [ugcByScript, setUgcByScript] = useState({});   // longform id -> client's recording (portal Record)
   const [ugcBusy, setUgcBusy] = useState(null);
+  const [recordFor, setRecordFor] = useState(null);      // UGC longform being sent "ready to record"
+  const [sendingRecord, setSendingRecord] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [sendScript, setSendScript] = useState(null);   // script being sent for approval (opens the modal)
@@ -640,6 +642,22 @@ const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClie
     const s = history.find((x) => x.id === sid) || results.find((x) => x.id === sid) || { id: sid };
     setSendScript(s);
   };
+  // "Send to client to record": email with a link to their portal's Record section.
+  const doSendRecord = async (email, note) => {
+    if (!recordFor) return;
+    setSendingRecord(true); setErr('');
+    try {
+      const r = await api.sendRecordRequest(clientId, recordFor.id, email || undefined, note || undefined);
+      setRecordFor(null);
+      if (r && r.email && r.email.sent) {
+        setBatchMsg(`Record request sent to ${r.to}.` + (r.portal ? '' : ' Note: this client has no portal login yet — create one (Settings → Users) or the link won’t work.'));
+      } else {
+        setErr('Email not sent: ' + ((r && r.email && r.email.error) || 'unknown') + (r && r.link ? ` (portal link: ${r.link})` : ''));
+      }
+    } catch (e) { setErr(e.message); }
+    finally { setSendingRecord(false); }
+  };
+
   // Called by the modal's Send with the entered email + note (note goes into the email).
   const doSendApproval = async (email, note) => {
     if (!sendScript) return;
@@ -1216,6 +1234,15 @@ const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClie
                     <>
                       <span className="mono" style={{ fontSize: 11, color: rec && rec.submittedAt ? 'var(--ok)' : 'var(--text-3)' }}
                         title="The client records this episode in their portal (Record).">Client recording: {status}</span>
+                      {!(rec && rec.submittedAt) && (
+                        ['approved', 'approved_with_changes', 'in_production'].includes(h.approval_status)
+                          ? <button className="btn sm" onClick={() => setRecordFor(h)}
+                              title="Email the client a link to record this episode in their portal (Record).">
+                              <Icon name="send" size={12} /> Send to client to record
+                            </button>
+                          : <span className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }}
+                              title="The episode appears in the client's Record section once the script is approved.">approve first, then send to record</span>
+                      )}
                       {ready && (
                         <button className="btn sm" disabled={ugcBusy === h.id} onClick={() => buildFromRecording(h)}
                           title="Put the client's part takes into the episode's Part 1/2/3 slots (video kept), then open it.">
@@ -1394,6 +1421,16 @@ const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClie
       )}
 
       <ApprovalMethodModal open={!!askApprove} onClose={() => setAskApprove(null)} onConfirm={async (x) => { const a = askApprove; setAskApprove(null); await setApproval(a.sid, 'approved', a.status, x); }} />
+      <SendReviewModal
+        open={!!recordFor}
+        title={recordFor ? (recordFor.title || recordFor.topic || '') : ''}
+        heading="Send to client to record"
+        hint="The client gets an email with a link to their portal's Record section. They need a portal login."
+        sendLabel="Send email"
+        busy={sendingRecord}
+        onSend={doSendRecord}
+        onClose={() => setRecordFor(null)}
+      />
       <SendReviewModal
         open={!!sendScript}
         title={sendScript ? (sendScript.topic || sendScript.channel || '') : ''}

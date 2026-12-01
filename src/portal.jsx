@@ -735,7 +735,11 @@ function Contract() {
 
 // ---- Shell -----------------------------------------------------------------
 export default function PortalApp({ me }) {
-  const [view, setView] = React.useState(() => (typeof window !== 'undefined' && window.location.hash === '#onboarding' ? 'onboarding' : 'approve'));
+  // Deep links: #onboarding (welcome flow), #record ("ready to record" email).
+  const [view, setView] = React.useState(() => {
+    const h = typeof window !== 'undefined' ? window.location.hash : '';
+    return h === '#onboarding' ? 'onboarding' : h === '#record' ? 'record' : 'approve';
+  });
   const [summary, setSummary] = React.useState(null);
   const refreshSummary = React.useCallback(() => { api.portalSummary().then(setSummary).catch(() => {}); }, []);
   React.useEffect(() => { refreshSummary(); }, [refreshSummary]);
