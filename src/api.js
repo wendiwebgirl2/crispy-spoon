@@ -577,6 +577,8 @@ export const api = {
   renameScriptTopic: (id, from, to) => vcReq(`/clients/${id}/scripts/topic/rename`, { method: "POST", body: JSON.stringify({ from, to }) }),
   deleteScriptsByTopic: (id, topic) => vcReq(`/clients/${id}/scripts/topic/delete`, { method: "POST", body: JSON.stringify({ topic }) }),
   deleteScript: (id, sid) => vcReq(`/clients/${id}/scripts/${sid}`, { method: "DELETE" }),
+  // Who delivers the episode: 'avatar' | 'ugc_video' | 'ugc_voice' (applies to the whole episode set).
+  setProductionMode: (id, sid, mode) => vcReq(`/clients/${id}/scripts/${sid}/production-mode`, { method: "PUT", body: JSON.stringify({ mode }) }),
   sendScriptApproval: (id, sid, email, note) => vcReq(`/clients/${id}/scripts/${sid}/send-approval`, { method: "POST", body: JSON.stringify({ ...(email ? { email } : {}), ...(note ? { note } : {}) }) }),
   reviseScript: (id, sid, instruction, provider) => vcReq(`/clients/${id}/scripts/${sid}/revise`, { method: "POST", body: JSON.stringify({ instruction, provider }) }),
   // Duplicates the script's whole set into Spanish as a new set with its own approval.
