@@ -640,4 +640,8 @@ export const api = {
   portalContractPdfUrl: () => `${VC_BASE}/portal/contract/pdf`,
   portalEpisodeAudioUrl: (id) => `${VC_BASE}/portal/episodes/${id}/audio`,
   portalEpisodeVideoUrl: (id) => `${VC_BASE}/portal/episodes/${id}/video`,
+  // Record (UGC): the client's own recordings of approved, client-recorded episodes.
+  portalRecord: () => vcReq('/portal/record'),
+  portalRecordSubmit: (scriptId) => vcReq(`/portal/record/${scriptId}/submit`, { method: 'POST', body: JSON.stringify({}) }),
+  portalTakeUrl: (takeId) => `${VC_BASE}/portal/record/take/${takeId}/file`,
 };
