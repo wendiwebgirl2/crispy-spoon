@@ -1541,7 +1541,7 @@ function EpisodesView({ activeClientId, episodeRequest, onEpisodeRequestConsumed
         const title = (episodeRequest.title || 'New episode').slice(0, 120);
         const e = await ep.create(cid, title, episodeRequest.topic || undefined, episodeRequest.jobNumber || undefined, episodeRequest.scriptId ?? null);
         if (episodeRequest.kind === 'video' && episodeRequest.videoUrl) {
-          await ep.useVideo(cid, e.id, 'body', episodeRequest.videoUrl);
+          await ep.useVideo(cid, e.id, episodeRequest.slot || 'body', episodeRequest.videoUrl);
         } else if (episodeRequest.kind === 'recording' && episodeRequest.recordingId) {
           await ep.useRecording(cid, e.id, 'body', episodeRequest.recordingId, episodeRequest.token);
         }

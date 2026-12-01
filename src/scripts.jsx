@@ -10,6 +10,7 @@ import { TopicsSection, LookPicker } from './brief.jsx'
 import { HighlightedText, locateQuote } from './annotate.jsx'
 import { NotesThread } from './notes-thread.jsx'
 import { PromptLibrary } from './prompt-library.jsx'
+import { splitParts } from './parts.js'
 
 const CHANNEL_FALLBACK = [
   { key: 'longform',  label: 'Longform (5–7 min)', variants: 1 },
@@ -177,6 +178,7 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
   const [topic, setTopic] = useState('');
   const [jobNumber, setJobNumber] = useState('');
   const [episodeNumber, setEpisodeNumber] = useState('');
+  const [lfParts, setLfParts] = useState(1);   // 1, 2 or 3 part longform (each part 5–6 min)
   const [extra, setExtra] = useState('');
   const [provider, setProvider] = useState('claude');
   const [results, setResults] = useState([]);
@@ -326,6 +328,7 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
       extra: extra.trim() || undefined,
       job_number: jobNumber.trim() || undefined,
       episode_number: episodeNumber.trim() || undefined,
+      parts: chosen.includes('longform') ? lfParts : undefined,
       provider,
     };
     try {
@@ -530,9 +533,15 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
     setBatchBusy(true); setErr('');
     const failed = [];
     let done = 0;
-    setCastProgress({ done: 0, total: items.length, failed });
     const deliveryText = castCustom.trim() || DELIVERY_PROMPTS[castDelivery];
-    for (const h of items) {
+    // A multi-part longform is cast one render per part.
+    const units = items.flatMap((h) => {
+      const ps = h.channel === 'longform' ? splitParts(h.body) : [h.body];
+      return ps.length > 1 ? ps.map((body, i) => ({ h, body, part: i + 1 })) : [{ h, body: h.body, part: null }];
+    });
+    setCastProgress({ done: 0, total: units.length, failed });
+    for (const { h, body, part } of units) {
+      const title = castTitleFor(h) + (part ? ` — Part ${part}` : '');
       // Shortforms are ALWAYS vertical, whatever the Aspect picker says — a
       // 16:9 shortform is a wasted (paid) render. Avatar V has no 1:1 — fall
       // back to 16:9 (Studio does the same).
@@ -541,8 +550,8 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
       try {
         const beforeRes = await listVideos(avatar._token).catch(() => ({ videos: [] }));
         const before = new Set((beforeRes.videos || []).map((v) => v.id));
-        await generateVideo(h.body, {
-          token: avatar._token, avatarId: avatar.id, title: castTitleFor(h),
+        await generateVideo(body, {
+          token: avatar._token, avatarId: avatar.id, title,
           aspectRatio: aspect, engine: castEngine, expressiveness: castExpr,
           resolution: castIsHedra ? castHedraRes : undefined,
           motionPrompt: castIsHedra ? deliveryText : buildMotionPrompt(deliveryText), // Hedra: only the Delivery text
@@ -551,15 +560,15 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
         });
         const afterRes = await listVideos(avatar._token).catch(() => ({ videos: [] }));
         const fresh = (afterRes.videos || []).find((v) => !before.has(v.id));
-        if (fresh) { try { await api.castUpsert(clientId, fresh.id, castTitleFor(h), h.job_number || undefined, h.id); } catch { /* mirror best-effort */ } }
+        if (fresh) { try { await api.castUpsert(clientId, fresh.id, title, h.job_number || undefined, h.id, part); } catch { /* mirror best-effort */ } }
         done++;
       } catch (e) {
-        failed.push({ title: castTitleFor(h), error: e.message || 'render failed' });
+        failed.push({ title, error: e.message || 'render failed' });
       }
-      setCastProgress({ done, total: items.length, failed: [...failed] });
+      setCastProgress({ done, total: units.length, failed: [...failed] });
     }
     setBatchBusy(false);
-    setBatchMsg(`Queued ${done} of ${items.length} cast${items.length > 1 ? 's' : ''}. Track them in Studio.`);
+    setBatchMsg(`Queued ${done} of ${units.length} cast${units.length > 1 ? 's' : ''}. Track them in Studio.`);
     if (!failed.length) { setCastOpen(false); setSelected(new Set()); }
     await refreshHistory();
   };
@@ -891,6 +900,18 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
               <option value="openai">ChatGPT</option>
             </select>
           </div>
+          {chosen.includes('longform') && (
+            <div style={{ flex: '0 0 170px' }}>
+              <div className="label" style={{ marginBottom: 8 }}>LONGFORM PARTS</div>
+              <select value={lfParts} onChange={(e) => setLfParts(Number(e.target.value))}
+                title="Each part is a full 5–6 minute longform, cast or recorded separately (Part 1 → Main recording, Part 2 → Part 2, Part 3 → Part 3)."
+                style={{ minHeight: 0, height: 44, fontSize: 15, width: '100%', background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', font: 'inherit', padding: '0 10px' }}>
+                <option value={1}>1 part (5–6 min)</option>
+                <option value={2}>2 parts (10–12 min)</option>
+                <option value={3}>3 parts (15–18 min)</option>
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="label" style={{ marginBottom: 8 }}>EXTRA DIRECTION (optional)</div>
@@ -945,7 +966,7 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
                   onDownload={() => download(s)}
                   onEdit={() => openEdit(s)}
                   onSend={() => sendApproval(s.id)}
-                  onCast={onCastScript ? () => onCastScript(clientId, s.body, castTitleFor(s), s.job_number, s.id, s.channel) : null}
+                  onCast={onCastScript ? (body, part) => onCastScript(clientId, body, castTitleFor(s) + (part ? ` — Part ${part}` : ''), s.job_number, s.id, s.channel, part) : null}
                   onDelete={() => {
                     if (window.confirm(`Delete this ${labelFor(s.channel)} script? This can’t be undone.`)) {
                       setResults((r) => r.filter((x) => x.id !== s.id));
@@ -1074,6 +1095,9 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
                 )}
                 <div className="mono" style={{ color: 'var(--text-4)', fontSize: 12, marginTop: 6 }}>
                   {charCount(h.body).toLocaleString()} chars · ~{readTime(h.body)} read
+                  {h.channel === 'longform' && splitParts(h.body).length > 1 && (
+                    <> · {splitParts(h.body).map((p, i) => `Part ${i + 1}: ${charCount(p).toLocaleString()}`).join(' / ')}</>
+                  )}
                 </div>
                 {(h.approval_status === 'changes_requested' || h.approval_status === 'approved_with_changes' || h.approval_status === 'changes_completed') && h.approval_comment && (
                   <div className="mono" style={{ marginTop: 6, padding: '6px 8px', borderRadius: 6, background: 'var(--surface-2)', color: 'var(--text-2)', fontSize: 12, whiteSpace: 'pre-wrap' }}>
@@ -1104,7 +1128,13 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
                 {ridesOnLongform(h)
                   ? <span className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }} title="Shortforms and the blog are cut from the longform, so the client approves the whole episode once, on the longform.">approval: with the longform</span>
                   : <button className="btn sm" onClick={() => sendApproval(h.id)}><Icon name="send" size={12} /> {h.approval_sent_at ? 'Resend for approval' : (h.language === 'es' ? 'Send Spanish set for approval' : (h.channel === 'longform' && h.batch_id ? 'Send episode for approval' : 'Send for approval'))}</button>}
-                {onCastScript && <button className="btn sm" onClick={() => onCastScript(clientId, h.body, castTitleFor(h), h.job_number, h.id, h.channel)}><Icon name="sparkle" size={12} /> Cast</button>}
+                {onCastScript && (() => {
+                  // A multi-part longform casts one part at a time (each part is its own render + episode slot).
+                  const ps = h.channel === 'longform' ? splitParts(h.body) : [h.body];
+                  return ps.length > 1
+                    ? ps.map((pb, i) => <button key={i} className="btn sm" onClick={() => onCastScript(clientId, pb, `${castTitleFor(h)} — Part ${i + 1}`, h.job_number, h.id, h.channel, i + 1)}><Icon name="sparkle" size={12} /> Cast part {i + 1}</button>)
+                    : <button className="btn sm" onClick={() => onCastScript(clientId, h.body, castTitleFor(h), h.job_number, h.id, h.channel)}><Icon name="sparkle" size={12} /> Cast</button>;
+                })()}
                 <button className="btn sm" onClick={() => archiveScript(h)} title="Download a .zip backup, then delete"><Icon name="download" size={12} /> Archive</button>
                 <button className="btn sm" onClick={() => { if (window.confirm(`Delete this ${labelFor(h.channel)} script${h.topic ? ` — “${h.topic}”` : ''}? This can’t be undone.`)) remove(h.id); }} style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}><Icon name="close" size={12} /> Delete</button>
               </div>
@@ -1537,6 +1567,7 @@ const Field = ({ label, value, link }) => (
 
 const ResultCard = ({ script, label, onCopy, onDownload, onEdit, onSend, onCast, onDelete }) => {
   const checks = script.checks || { issues: [] };
+  const parts = script.channel === 'longform' ? splitParts(script.body) : [script.body];
   const clean = !checks.issues || checks.issues.length === 0;
   return (
     <div className="card card-pad" style={chStripe(script.channel)}>
@@ -1574,13 +1605,17 @@ const ResultCard = ({ script, label, onCopy, onDownload, onEdit, onSend, onCast,
       <div className="row" style={{ marginTop: 12, gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         <button className="btn sm" onClick={() => printScript(script, label)}><Icon name="doc" size={12} /> Print</button>
         <span className="mono" style={{ color: 'var(--text-4)', fontSize: 12, marginRight: 4 }}>
-          {charCount(script.body).toLocaleString()} chars · ~{readTime(script.body)} read
+          {parts.length > 1
+            ? parts.map((p, i) => `Part ${i + 1}: ${charCount(p).toLocaleString()} chars · ~${readTime(p)}`).join('  |  ')
+            : <>{charCount(script.body).toLocaleString()} chars · ~{readTime(script.body)} read</>}
         </span>
         <button className="btn sm" onClick={onCopy}><Icon name="doc" size={12} /> Copy</button>
         {onDownload && <button className="btn sm" onClick={onDownload}><Icon name="download" size={12} /> Download</button>}
         {onEdit && <button className="btn sm" onClick={onEdit}><Icon name="sliders" size={12} /> Edit</button>}
         {onSend && <button className="btn sm" onClick={onSend}><Icon name="send" size={12} /> Send for approval</button>}
-        {onCast && <button className="btn sm" onClick={onCast}><Icon name="sparkle" size={12} /> Cast</button>}
+        {onCast && (parts.length > 1
+          ? parts.map((p, i) => <button key={i} className="btn sm" onClick={() => onCast(p, i + 1)}><Icon name="sparkle" size={12} /> Cast part {i + 1}</button>)
+          : <button className="btn sm" onClick={() => onCast(script.body, null)}><Icon name="sparkle" size={12} /> Cast</button>)}
         {onDelete && <button className="btn sm" onClick={onDelete} style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}><Icon name="close" size={12} /> Delete</button>}
       </div>
     </div>
