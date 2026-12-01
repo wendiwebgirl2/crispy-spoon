@@ -30,6 +30,9 @@ export const ep = {
   stitch: (cid, id) => post(`/api/clients/${cid}/episodes/${id}/stitch`, {}),
   stitchStatus: (cid, id) => get(`/api/clients/${cid}/episodes/${id}/stitch`),
   useVideo: (cid, id, slot, videoUrl, label) => post(`/api/clients/${cid}/episodes/${id}/use-video`, { slot, videoUrl, label }),
+  // A client's own recording (UGC take from the portal) into a slot — video kept.
+  useUgc: (cid, id, takeId, slot, label) => post(`/api/clients/${cid}/episodes/${id}/use-ugc`, { takeId, slot, label }),
+  ugcList: (cid) => get(`/api/clients/${cid}/ugc`),
   clearVideo: (cid, id, slot) => post(`/api/clients/${cid}/episodes/${id}/clear-video`, { slot }),
   clearSlot: (cid, id, slot) => post(`/api/clients/${cid}/episodes/${id}/clear-slot`, { slot }),
   outroText: (cid, id, text) => put(`/api/clients/${cid}/episodes/${id}/outro-text`, { text }),
