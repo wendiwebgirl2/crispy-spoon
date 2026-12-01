@@ -15,6 +15,11 @@ import { NewHedraAvatar, HedraLooks } from './hedra-avatars.jsx'
 import { CastPresets } from './cast-presets.jsx'
 import { slotForPart } from './parts.js'
 
+// Same file, ignoring the signature query string (signed links differ per request).
+const linkPath = (u) => { try { const x = new URL(u, 'http://x'); return x.origin + x.pathname; } catch { return String(u || '').split('?')[0]; } };
+// Started within the last 2 hours — older "rendering" casts are treated as stuck.
+const isRecentCast = (v) => { const t = Date.parse(String(v.created_at || '').replace(' ', 'T')); return !Number.isFinite(t) || Date.now() - t < 2 * 60 * 60 * 1000; };
+
 const SCENES = [
   { id: 'plain',     label: 'Plain', desc: 'No background.' },
   { id: 'office',    label: 'Office', desc: 'Neutral office.' },
@@ -412,20 +417,43 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
     api.listAssets(id).then((r) => setBgAssets((Array.isArray(r) ? r : []).filter((a) => a.kind === 'background'))).catch(() => setBgAssets([]));
   };
 
+  // Replace the cast list without restarting players: the render server signs a
+  // fresh link for the same file on every list call (Hedra casts), and a changed
+  // <video src> reloads the player. Keep the previous link for the same file
+  // while it is under an hour old.
+  const mergeQueue = (next) => {
+    const now = Date.now();
+    setQueue((prev) => {
+      const byId = new Map((prev || []).map((p) => [p.id, p]));
+      return next.map((n) => {
+        const p = byId.get(n.id);
+        const keep = (a, b) => !!(a && b && a !== b && linkPath(a) === linkPath(b));
+        const fresh = p && p._linkAt && now - p._linkAt < 60 * 60 * 1000;
+        const out = { ...n, _linkAt: p && fresh && keep(p.url, n.url) ? p._linkAt : now };
+        if (fresh && keep(p.url, n.url)) out.url = p.url;
+        if (fresh && keep(p.thumbnail_url, n.thumbnail_url)) out.thumbnail_url = p.thumbnail_url;
+        return out;
+      });
+    });
+  };
+
   // Load previous casts as soon as a client/token is available, so opening the
   // cast window shows what's already been rendered (not just this session's).
   React.useEffect(() => {
     if (!token) { setQueue([]); return; }
-    listVideos(token).then((v) => setQueue(v.videos || [])).catch(() => {});
+    listVideos(token).then((v) => mergeQueue(v.videos || [])).catch(() => {});
   }, [token]);
 
-  // Live-refresh recent renders while any video is still rendering.
+  // Live-refresh recent renders while any video is still rendering. Only casts
+  // started in the last 2 hours count: a cast stuck in "rendering"/"storing"
+  // used to keep this polling forever (each poll makes the render server
+  // re-check HeyGen/Hedra and re-sign every link).
   React.useEffect(() => {
     if (!token) return;
-    const active = queue.some((v) => v.status && v.status !== 'ready' && v.status !== 'failed');
+    const active = queue.some((v) => v.status && v.status !== 'ready' && v.status !== 'failed' && isRecentCast(v));
     if (!active) return;
     const t = setInterval(() => {
-      listVideos(token).then((v) => setQueue(v.videos || [])).catch(() => {});
+      listVideos(token).then((v) => mergeQueue(v.videos || [])).catch(() => {});
     }, 15000);
     return () => clearInterval(t);
   }, [token, queue]);
@@ -795,7 +823,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
 
   const reloadQueue = async () => {
     if (!token) return;
-    try { const v = await listVideos(token); setQueue(v.videos || []); } catch { /* ignore */ }
+    try { const v = await listVideos(token); mergeQueue(v.videos || []); } catch { /* ignore */ }
     refreshCastMeta();
   };
   // Send a cast to the client to preview: emails them the cast review link.
@@ -1021,7 +1049,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
         backgroundFile: bgAsset ? bgAsset.filename : (backgroundColor ? `Color ${backgroundColor}` : null),
       });
       const v = await listVideos(token).catch(() => ({ videos: [] }));
-      setQueue(v.videos || []);
+      mergeQueue(v.videos || []);
       // Register the job number on the newly created cast's local mirror so it
       // carries forward to approvals, episodes, and the planner. Always register
       // the cast (even with no job #) so every render is mirrored locally and
