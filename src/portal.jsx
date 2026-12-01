@@ -776,7 +776,7 @@ export default function PortalApp({ me }) {
           <button className="btn sm" style={{ width: '100%' }} onClick={logout}>Log out</button>
         </div>
       </aside>
-      <main className="portal-main" style={{ flex: 1, padding: '26px 30px', maxWidth: 860, margin: '0 auto', width: '100%', overflowY: 'auto', minHeight: 0 }}>
+      <main className="portal-main" style={{ flex: 1, padding: '26px 30px', maxWidth: view === 'record' ? 1320 : 860, margin: '0 auto', width: '100%', overflowY: 'auto', minHeight: 0 }}>
         {view === 'approve' && <NeedsApproval onChanged={refreshSummary} />}
         {view === 'record' && <RecordSection onChanged={refreshSummary} />}
         {view === 'onboarding' && <Onboarding />}
