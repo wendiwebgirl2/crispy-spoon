@@ -125,6 +125,17 @@ const autoFixText = (f) => {
 };
 const readAutoFix = (h) => { try { const a = JSON.parse(h.auto_fix || '[]'); return Array.isArray(a) ? a.filter((f) => f && f.kind !== 'season') : []; } catch { return []; } };
 const epPrefix = (s) => { const n = String(s.episode_number || '').trim().replace(/^E/i, ''); return n && !/^E\d+\s*[-–]/i.test(String(s.title || '').trim()) ? `E${n} - ` : ''; };
+// Who delivers an episode (scripts.production_mode). Avatar = cast to the
+// client's twin; UGC = the client records it themselves in the portal.
+const PRODUCTION_OPTIONS = [
+  { key: 'avatar', label: 'Avatar cast' },
+  { key: 'ugc_video', label: 'Client records — video' },
+  { key: 'ugc_voice', label: 'Client records — voice' },
+];
+const isUgc = (s) => !!s && (s.production_mode === 'ugc_video' || s.production_mode === 'ugc_voice');
+const productionLabel = (s) => (PRODUCTION_OPTIONS.find((o) => o.key === (s && s.production_mode)) || PRODUCTION_OPTIONS[0]).label;
+const selectStyle = { minHeight: 0, height: 44, fontSize: 15, width: '100%', background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', font: 'inherit', padding: '0 10px' };
+
 const castTitleFor = (s) => `${epPrefix(s)}${typePrefix(s.channel, s.variant)}: ${(s.title && s.title.trim()) || (s.topic && s.topic.trim()) || 'Untitled'}`;
 
 // Shared input/select style for the batch-cast modal.
@@ -179,6 +190,7 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
   const [jobNumber, setJobNumber] = useState('');
   const [episodeNumber, setEpisodeNumber] = useState('');
   const [lfParts, setLfParts] = useState(1);   // 1, 2 or 3 part longform (each part 5–6 min)
+  const [prodMode, setProdMode] = useState('avatar');   // avatar | ugc_video | ugc_voice
   const [extra, setExtra] = useState('');
   const [provider, setProvider] = useState('claude');
   const [results, setResults] = useState([]);
@@ -329,6 +341,7 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
       job_number: jobNumber.trim() || undefined,
       episode_number: episodeNumber.trim() || undefined,
       parts: chosen.includes('longform') ? lfParts : undefined,
+      production_mode: prodMode,
       provider,
     };
     try {
@@ -516,7 +529,9 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
 
   // Open the batch-cast options modal for the selected scripts.
   const openCastModal = async () => {
-    const items = history.filter((h) => selected.has(h.id) && h.body && h.body.trim());
+    const items = history.filter((h) => selected.has(h.id) && h.body && h.body.trim() && !isUgc(h));
+    const skipped = history.filter((h) => selected.has(h.id) && isUgc(h)).length;
+    if (skipped) setBatchMsg(`${skipped} selected script${skipped > 1 ? 's are' : ' is'} set to “Client records”, so ${skipped > 1 ? 'they were' : 'it was'} left out of the cast.`);
     if (!items.length) return;
     setErr(''); setCastProgress(null); setCastOpen(true);
     loadCastAvatars();
@@ -526,7 +541,7 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
   // options, sequentially (same proven path as single-cast). Failures are
   // collected and reported per item instead of silently skipped.
   const runCast = async () => {
-    const items = history.filter((h) => selected.has(h.id) && h.body && h.body.trim());
+    const items = history.filter((h) => selected.has(h.id) && h.body && h.body.trim() && !isUgc(h));
     if (!items.length) return;
     const avatar = castAvatars.find((a) => a.id === castAvatarId);
     if (!avatar) { setErr('Pick an avatar to cast with.'); return; }
@@ -575,6 +590,11 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
 
   const APPROVAL_LABEL = { pending: 'pending approval', changes_requested: 'changes added', changes_completed: 'changes verified', approved: 'approved', approved_with_changes: 'approved w/ changes', in_production: 'in production' };
   const PRODUCTION_LABEL = { casting: 'production – casting', episode: 'production – episode', ready_to_distribute: 'ready to distribute', scheduled: 'scheduled to post' };
+  // Avatar vs client-recorded applies to the whole episode set (server mirrors it across the batch).
+  const changeProductionMode = async (h, mode) => {
+    if (!mode || mode === (h.production_mode || 'avatar')) return;
+    try { await api.setProductionMode(clientId, h.id, mode); await refreshHistory(); } catch (e) { setErr(e.message); }
+  };
   const remove  = async (sid) => { try { await api.deleteScript(clientId, sid); await refreshHistory(); } catch (e) { setErr(e.message); } };
   // Opens the send-for-approval modal (email + note) for this script.
   const sendApproval = (sid) => {
@@ -900,8 +920,12 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
               <option value="openai">ChatGPT</option>
             </select>
           </div>
+        </div>
+
+        {/* episode shape: parts + who delivers it */}
+        <div className="row" style={{ gap: 10, marginBottom: 12, alignItems: 'flex-end' }}>
           {chosen.includes('longform') && (
-            <div style={{ flex: '0 0 170px' }}>
+            <div style={{ flex: '0 0 200px' }}>
               <div className="label" style={{ marginBottom: 8 }}>LONGFORM PARTS</div>
               <select value={lfParts} onChange={(e) => setLfParts(Number(e.target.value))}
                 title="Each part is a full 5–6 minute longform, cast or recorded separately (Part 1 → Main recording, Part 2 → Part 2, Part 3 → Part 3)."
@@ -912,6 +936,14 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
               </select>
             </div>
           )}
+          <div style={{ flex: '0 0 240px' }}>
+            <div className="label" style={{ marginBottom: 8 }}>PRODUCTION</div>
+            <select value={prodMode} onChange={(e) => setProdMode(e.target.value)}
+              title="Avatar: cast to the client's twin. Client records: the client films or voices the script themselves in their portal."
+              style={selectStyle}>
+              {PRODUCTION_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            </select>
+          </div>
         </div>
 
         <div className="label" style={{ marginBottom: 8 }}>EXTRA DIRECTION (optional)</div>
@@ -966,7 +998,7 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
                   onDownload={() => download(s)}
                   onEdit={() => openEdit(s)}
                   onSend={() => sendApproval(s.id)}
-                  onCast={onCastScript ? (body, part) => onCastScript(clientId, body, castTitleFor(s) + (part ? ` — Part ${part}` : ''), s.job_number, s.id, s.channel, part) : null}
+                  onCast={onCastScript && !isUgc(s) ? (body, part) => onCastScript(clientId, body, castTitleFor(s) + (part ? ` — Part ${part}` : ''), s.job_number, s.id, s.channel, part) : null}
                   onDelete={() => {
                     if (window.confirm(`Delete this ${labelFor(s.channel)} script? This can’t be undone.`)) {
                       setResults((r) => r.filter((x) => x.id !== s.id));
@@ -1128,7 +1160,15 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
                 {ridesOnLongform(h)
                   ? <span className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }} title="Shortforms and the blog are cut from the longform, so the client approves the whole episode once, on the longform.">approval: with the longform</span>
                   : <button className="btn sm" onClick={() => sendApproval(h.id)}><Icon name="send" size={12} /> {h.approval_sent_at ? 'Resend for approval' : (h.language === 'es' ? 'Send Spanish set for approval' : (h.channel === 'longform' && h.batch_id ? 'Send episode for approval' : 'Send for approval'))}</button>}
-                {onCastScript && (() => {
+                {!ridesOnLongform(h) && (
+                  <select value={h.production_mode || 'avatar'} onChange={(e) => changeProductionMode(h, e.target.value)}
+                    title="Who delivers this episode. Changing it applies to the longform and all its shortforms."
+                    style={{ height: 28, fontSize: 12, background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', font: 'inherit', padding: '0 6px' }}>
+                    {PRODUCTION_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                  </select>
+                )}
+                {isUgc(h) && ridesOnLongform(h) && <span className="mono" style={{ fontSize: 11, color: 'var(--gold-2)' }} title="The client records this episode in their portal, so there is nothing to cast.">{productionLabel(h)}</span>}
+                {onCastScript && !isUgc(h) && (() => {
                   // A multi-part longform casts one part at a time (each part is its own render + episode slot).
                   const ps = h.channel === 'longform' ? splitParts(h.body) : [h.body];
                   return ps.length > 1
@@ -1613,6 +1653,7 @@ const ResultCard = ({ script, label, onCopy, onDownload, onEdit, onSend, onCast,
         {onDownload && <button className="btn sm" onClick={onDownload}><Icon name="download" size={12} /> Download</button>}
         {onEdit && <button className="btn sm" onClick={onEdit}><Icon name="sliders" size={12} /> Edit</button>}
         {onSend && <button className="btn sm" onClick={onSend}><Icon name="send" size={12} /> Send for approval</button>}
+        {isUgc(script) && <span className="mono" style={{ fontSize: 11, color: 'var(--gold-2)' }}>{productionLabel(script)}</span>}
         {onCast && (parts.length > 1
           ? parts.map((p, i) => <button key={i} className="btn sm" onClick={() => onCast(p, i + 1)}><Icon name="sparkle" size={12} /> Cast part {i + 1}</button>)
           : <button className="btn sm" onClick={() => onCast(script.body, null)}><Icon name="sparkle" size={12} /> Cast</button>)}
