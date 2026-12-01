@@ -13,6 +13,7 @@ import { NewLookPanel } from './talent.jsx'
 import { PromptLibrary } from './prompt-library.jsx'
 import { NewHedraAvatar, HedraLooks } from './hedra-avatars.jsx'
 import { CastPresets } from './cast-presets.jsx'
+import { slotForPart } from './parts.js'
 
 const SCENES = [
   { id: 'plain',     label: 'Plain', desc: 'No background.' },
@@ -134,6 +135,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
   const [castTitle, setCastTitle] = React.useState('');
   const [castJobNumber, setCastJobNumber] = React.useState('');
   const [castScriptId, setCastScriptId] = React.useState(null);
+  const [castPart, setCastPart] = React.useState(null);   // 1-3 when casting one part of a multi-part longform
   // Channel of the script sent over from Scripts ('shortform', 'longform', ...).
   // A shortform is locked to 9:16 so it can't be cast (and paid for) horizontal.
   const [castChannel, setCastChannel] = React.useState(null);
@@ -452,6 +454,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
     if (castRequest.title != null) setCastTitle(castRequest.title);
     setCastJobNumber(castRequest.jobNumber || '');
     setCastScriptId(castRequest.scriptId || null);
+    setCastPart(castRequest.part || null);
     setCastChannel(castRequest.channel || null);
     if (castRequest.channel === 'shortform') setAspectRatio('9:16');
     if (onCastConsumed) onCastConsumed();
@@ -825,8 +828,9 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
       const list = Array.isArray(eps) ? eps : (eps && eps.episodes) || [];
       const existing = s && list.find((e) => e.script_id === s.id);
       if (existing) {
-        if (window.confirm(`"${existing.title}" already exists for this script. Use this cast as its body?\n\nOK = replace the body with this cast. Cancel = just open it.`)) {
-          await ep.useVideo(clientId, existing.id, 'body', v.url, v.title || undefined);
+        const what = m.part ? `Part ${m.part}` : 'its body';
+        if (window.confirm(`"${existing.title}" already exists for this script. Use this cast as ${what}?\n\nOK = replace ${what} with this cast. Cancel = just open it.`)) {
+          await ep.useVideo(clientId, existing.id, slotForPart(m.part), v.url, v.title || undefined);
         }
         setStitchRequest({ openId: existing.id });
         setRenderMode('assembly');
@@ -834,7 +838,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
       }
     } catch { /* if the lookup fails, start a new episode below */ }
     setStitchRequest({
-      kind: 'video', videoUrl: v.url,
+      kind: 'video', videoUrl: v.url, slot: slotForPart(m.part),
       title: s ? scriptEpLabel(s) : (v.title || 'Episode'),
       topic: (s && s.topic && s.topic.trim()) || undefined,
       jobNumber: (s && s.job_number) || m.job_number || undefined,
@@ -1019,7 +1023,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
         const fresh = (v.videos || []).find((x) => !before.has(x.id));
         if (fresh) {
           try {
-            await api.castUpsert(clientId, fresh.id, castTitle.trim() || undefined, castJobNumber.trim() || undefined, castScriptId);
+            await api.castUpsert(clientId, fresh.id, castTitle.trim() || undefined, castJobNumber.trim() || undefined, castScriptId, castPart);
             const rows = await api.listCasts(clientId).catch(() => []);
             const byId = {};
             (Array.isArray(rows) ? rows : []).forEach((c) => { byId[c.railway_video_id] = c; });
