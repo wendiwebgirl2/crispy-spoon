@@ -4,6 +4,7 @@ import { api } from './api.js'
 import { MessagePopup } from './messages.jsx'
 import { AnnotatableText } from './annotate.jsx'
 import cuecastLogo from './assets/cuecast-logo.svg'
+import { RecordSection } from './portal-record.jsx'
 
 // Client-facing portal (Slice 14). A separate shell from the staff dashboard,
 // shown when the signed-in account has role='client'. Everything it reads/writes
@@ -16,6 +17,7 @@ const MENU = [
   { id: 'production', label: 'In Production', icon: 'studio', badge: 'inProduction' },
   { id: 'episodes', label: 'Past Episodes', icon: 'history', badge: 'pastEpisodes' },
   { id: 'approve', label: 'Needs Approval', icon: 'check', badge: 'needsApproval' },
+  { id: 'record', label: 'Record', icon: 'cam', badge: 'toRecord' },
   { id: 'onboarding', label: 'Onboarding', icon: 'check' },
   { id: 'contract', label: 'Agreement', icon: 'doc' },
   { id: 'help', label: 'Help', icon: 'chat' },
@@ -772,6 +774,7 @@ export default function PortalApp({ me }) {
       </aside>
       <main className="portal-main" style={{ flex: 1, padding: '26px 30px', maxWidth: 860, margin: '0 auto', width: '100%', overflowY: 'auto', minHeight: 0 }}>
         {view === 'approve' && <NeedsApproval onChanged={refreshSummary} />}
+        {view === 'record' && <RecordSection onChanged={refreshSummary} />}
         {view === 'onboarding' && <Onboarding />}
         {view === 'production' && <InProduction />}
         {view === 'episodes' && <PastEpisodes />}
