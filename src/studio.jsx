@@ -768,10 +768,13 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
     .map((a) => ({ id: a.id, label: (a._invite || a.name || a.contact) + (a._hedra ? ' (Hedra)' : '') }));
   const wordCount = script.trim().split(/\s+/).filter(Boolean).length;
   const estSeconds = Math.max(5, Math.round(wordCount / 2.5));
-  // Hedra rejects a voice track over ~60s ("input.audio: audio must be at most 60.15s").
-  // Warn early, with a small margin, since the estimate is approximate.
-  const HEDRA_MAX_SEC = 60;
-  const hedraTooLong = isHedra && estSeconds > HEDRA_MAX_SEC - 3;
+  // Shortform-only Hedra models cap the voice track ("input.audio: audio must be
+  // at most 60.15s"); longform models (e.g. Hedra Avatar) don't. Use the model's own
+  // audio limit when Hedra reports one, else 60s for shortform-only models. Warn
+  // early, with a small margin, since the estimate is approximate.
+  const HEDRA_MAX_SEC = hOpt.audio_max_ms ? Math.floor(hOpt.audio_max_ms / 1000)
+    : (hedraModel && hedraModel.longform === false ? 60 : null);
+  const hedraTooLong = isHedra && HEDRA_MAX_SEC != null && estSeconds > HEDRA_MAX_SEC - 3;
   const estCost = (estSeconds * HEYGEN_EST_PER_SEC).toFixed(2);
   // Hedra: rough price = Hedra's published per-second rate (from the model's
   // price text) x estimated length. The exact price is in the pre-render check.
@@ -1246,7 +1249,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                 </div>
                 {hedraTooLong && (
                   <div className="mono" style={{ fontSize: 12, color: 'var(--accent)', marginBottom: 8 }}>
-                    ⚠ About {estSeconds}s — Hedra only accepts up to {HEDRA_MAX_SEC}s of audio. Shorten the script (to about {Math.floor((HEDRA_MAX_SEC - 4) * 2.5)} words) or cast it with HeyGen.
+                    ⚠ About {estSeconds}s — {hedraModel ? hedraModel.label : 'this Hedra model'} only accepts up to {HEDRA_MAX_SEC}s of audio. Shorten the script (to about {Math.floor((HEDRA_MAX_SEC - 4) * 2.5)} words) or cast it with HeyGen.
                   </div>
                 )}
                 <textarea
