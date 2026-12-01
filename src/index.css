@@ -463,6 +463,13 @@
    pane on desktop; on a narrow viewport it stacks into one column and the
    shell itself becomes the single scroll region (the sidebar/main panes'
    own overflow is turned off so there's only one scrollbar, not three). */
+/* A wider, higher-contrast scrollbar on the portal content pane so it's easy to grab. */
+.portal-main { scrollbar-width: auto; scrollbar-color: #a89f84 var(--surface-2); }
+.portal-main::-webkit-scrollbar { width: 16px; }
+.portal-main::-webkit-scrollbar-track { background: var(--surface-2); border-radius: 8px; }
+.portal-main::-webkit-scrollbar-thumb { background: #a89f84; border-radius: 8px; border: 3px solid var(--surface-2); min-height: 48px; }
+.portal-main::-webkit-scrollbar-thumb:hover { background: #8c836a; }
+
 @media (max-width: 720px) {
   .portal-shell { flex-direction: column !important; overflow-y: auto !important; }
   .portal-aside { width: 100% !important; overflow-y: visible !important; border-right: none !important; border-bottom: 1px solid var(--border); }

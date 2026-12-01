@@ -15,6 +15,33 @@ const END_WARN_SEC = 10;
 // Clock reads live in event handlers / timers only (never during render).
 const nowMs = () => Date.now();
 const frameMs = () => performance.now();
+// Recorder layout. Desktop: stage fills the window height (no scrolling while
+// recording) with the options panel on the right. Narrow screens: panel on top,
+// fixed-height stage, and the controls bar sticks to the bottom of the screen.
+const REC_CSS = `
+.rec-layout { display: flex; gap: 18px; height: calc(100vh - 52px); min-height: 520px; }
+.rec-stage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.rec-prompt { flex: 1 1 0; min-height: 110px; }
+.rec-prompt-lead { flex: 0 0 auto; }
+.rec-preview { flex: 1.4 1 0; min-height: 150px; }
+.rec-preview-voice { flex: 0 0 auto; min-height: 90px; }
+.rec-controls { flex: none; padding-top: 2px; }
+.rec-prompt, .rec-preview { box-sizing: border-box; }
+.rec-review { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.rec-side { width: 250px; flex: none; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; border-left: 1px solid var(--border); padding-left: 16px; }
+@media (max-width: 900px) {
+  .rec-layout { flex-direction: column; height: auto; min-height: 0; }
+  .rec-side { width: auto; order: -1; border-left: none; padding-left: 0; border-bottom: 1px solid var(--border); padding-bottom: 12px; overflow: visible; }
+  .rec-prompt { flex: none; height: 200px; }
+  .rec-prompt-lead { height: auto; }
+  .rec-preview { flex: none; aspect-ratio: 16 / 9; min-height: 0; }
+  .rec-preview-voice { aspect-ratio: auto; }
+  .rec-review { overflow: visible; }
+  /* Phones: the controls are pinned to the bottom of the screen. */
+  .rec-layout { padding-bottom: 84px; }
+  .rec-controls { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--border); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); z-index: 30; }
+}
+`;
 const LEAD_NOTE = 'Stay where you are. Keep the same background, outfit, lighting and framing so these match your main recording.';
 
 function pickMime(video) {
@@ -125,6 +152,11 @@ function EpisodeRecorder({ ep: initial, onBack, onChanged }) {
   const [submitted, setSubmitted] = React.useState(!!ep.submittedAt);
 
   const camRef = React.useRef(null);
+  const layoutRef = React.useRef(null);
+  // Phones: the portal menu stacks above the content, so bring the recorder into view on open.
+  React.useEffect(() => {
+    if (window.innerWidth <= 900 && layoutRef.current) layoutRef.current.scrollIntoView({ block: 'start' });
+  }, []);
   const promptRef = React.useRef(null);
   const recRef = React.useRef(null);
   const chunksRef = React.useRef([]);
@@ -288,129 +320,150 @@ function EpisodeRecorder({ ep: initial, onBack, onChanged }) {
     );
   }
 
+  const speedDown = () => setSpeed((v) => Math.max(0.5, Math.round((v - 0.1) * 10) / 10));
+  const speedUp = () => setSpeed((v) => Math.min(2, Math.round((v + 0.1) * 10) / 10));
+
+  // Layout: the stage (teleprompter, camera/preview, controls) fills the
+  // window on the left so nothing needs scrolling while recording; the
+  // episode, steps and options live in a panel on the right.
   return (
-    <div className="fade-in">
-      <div className="row" style={{ alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-        <button className="btn sm" onClick={() => { if (!busy) { discard(); onBack(); } }} disabled={busy}><Icon name="arrow-l" size={12} /> Record</button>
-        <strong style={{ fontSize: 17 }}>{ep.label}</strong>
-        <span className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>{video ? 'Video' : 'Voice'}</span>
-      </div>
+    <div className="rec-layout" ref={layoutRef}>   {/* no fade-in: its transform would stop the phone controls bar pinning to the screen */}
+      <style>{REC_CSS}</style>
 
-      {/* step chips */}
-      <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
-        {ep.steps.map((s, i) => (
-          <button key={s.slot} className="btn sm" onClick={() => goStep(i)} disabled={busy}
-            style={{ borderColor: stepIdx === i ? 'var(--accent)' : 'var(--border)', color: s.take ? 'var(--ok)' : undefined }}>
-            {s.take ? '✓ ' : ''}{s.label}
-          </button>
-        ))}
-        <button className="btn sm" onClick={() => goStep('review')} disabled={busy}
-          style={{ borderColor: stepIdx === 'review' ? 'var(--accent)' : 'var(--border)' }}>Review & submit</button>
-      </div>
+      <div className="rec-stage">
+        {mediaErr && <div style={{ ...card, borderColor: 'var(--accent)', color: 'var(--accent)' }}>{mediaErr}</div>}
+        {err && <div className="mono" style={{ color: 'var(--accent)' }}>{err}</div>}
 
-      {mediaErr && <div style={{ ...card, borderColor: 'var(--accent)', color: 'var(--accent)', marginBottom: 12 }}>{mediaErr}</div>}
-      {err && <div className="mono" style={{ color: 'var(--accent)', marginBottom: 10 }}>{err}</div>}
-
-      {step && (
-        <>
-          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
-            <div className="label">{step.label.toUpperCase()}{isPart ? ` OF ${ep.parts}` : ''}</div>
-            <div className="mono" style={{ fontSize: 13, color: phase === 'recording' ? 'var(--accent)' : 'var(--text-3)' }}>
-              {phase === 'recording' ? '● REC ' : ''}{fmt(Math.min(elapsed, step.maxSec))} / {fmt(step.maxSec)}
-            </div>
-          </div>
-
-          {step.kind === 'lead' && (
-            <div style={{ ...card, borderColor: 'var(--gold)', marginBottom: 10, fontSize: 14 }}>{LEAD_NOTE}</div>
-          )}
-
-          {/* Teleprompter — sits above the camera preview so your eyes stay near the lens. */}
-          <div ref={promptRef} style={{
-            height: isPart ? 260 : 'auto', overflow: 'hidden', background: '#111', color: '#f5f0e6', borderRadius: 'var(--r-sm)',
-            padding: isPart ? '24px 28px 200px' : '24px 28px', fontSize: isPart ? 28 : 30, lineHeight: 1.5, whiteSpace: 'pre-wrap',
-            textAlign: isPart ? 'left' : 'center', marginBottom: 10, position: 'relative',
-          }}>
-            {step.text}
-          </div>
-          {isPart && (
-            <div className="row" style={{ gap: 6, alignItems: 'center', marginBottom: 10 }}>
-              <span className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>Scroll speed</span>
-              <button className="btn sm" onClick={() => setSpeed((v) => Math.max(0.5, Math.round((v - 0.1) * 10) / 10))}>▼ Slower</button>
-              <span className="mono" style={{ fontSize: 12, minWidth: 34, textAlign: 'center' }}>{speed.toFixed(1)}×</span>
-              <button className="btn sm" onClick={() => setSpeed((v) => Math.min(2, Math.round((v + 0.1) * 10) / 10))}>▲ Faster</button>
-            </div>
-          )}
-
-          {/* Camera preview / playback */}
-          <div style={{ position: 'relative', background: '#000', borderRadius: 'var(--r-sm)', overflow: 'hidden', aspectRatio: video ? '16 / 9' : 'auto', minHeight: video ? 0 : 90, marginBottom: 10 }}>
-            {phase === 'preview' || phase === 'uploading'
-              ? (video
-                ? <video key={'take-' + (take ? take.url : 'none')} src={take && take.url} controls playsInline style={{ width: '100%', height: '100%', display: 'block' }} />
-                : <div style={{ padding: 20 }}><audio src={take && take.url} controls style={{ width: '100%' }} /></div>)
-              : (video
-                ? <video key="live-camera" ref={camRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)', display: 'block' }} />
-                : <div style={{ padding: 24, display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <Icon name="mic" size={20} style={{ color: '#f5f0e6' }} />
-                    <div style={{ flex: 1, height: 10, background: '#333', borderRadius: 5, overflow: 'hidden' }}>
-                      <div style={{ width: `${Math.round(level * 100)}%`, height: '100%', background: 'var(--ok)', transition: 'width .08s' }} />
-                    </div>
-                  </div>)}
-            {video && phase !== 'preview' && phase !== 'uploading' && (
-              <div className="mono" style={{ position: 'absolute', left: 10, bottom: 8, fontSize: 12, color: '#fff', background: 'rgba(0,0,0,.45)', padding: '2px 8px', borderRadius: 4 }}>
-                Stay centred in the frame
+        {step && (
+          <>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flex: 'none' }}>
+              <div className="label">{step.label.toUpperCase()}{isPart ? ` OF ${ep.parts}` : ''}</div>
+              <div className="mono" style={{ fontSize: 14, color: phase === 'recording' ? 'var(--accent)' : 'var(--text-3)' }}>
+                {phase === 'recording' ? '● REC ' : ''}{fmt(Math.min(elapsed, step.maxSec))} / {fmt(step.maxSec)}
               </div>
-            )}
-            {phase === 'countdown' && (
-              <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,.45)', color: '#fff', fontSize: 96, fontWeight: 700 }}>{count}</div>
-            )}
-            {phase === 'recording' && isPart && remaining <= END_WARN_SEC && (
-              <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(30,24,20,.62)', color: '#fff', textShadow: '0 2px 8px rgba(0,0,0,.7)' }}>
-                <div style={{ fontSize: 96, fontWeight: 700, lineHeight: 1 }}>{Math.ceil(remaining)}</div>
-                <div className="mono" style={{ fontSize: 14, marginTop: 6 }}>Recording ends in {Math.ceil(remaining)} second{Math.ceil(remaining) === 1 ? '' : 's'}</div>
-              </div>
-            )}
-          </div>
-
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            {(phase === 'idle') && <button className="btn primary lg" onClick={start} disabled={!stream}>● {step.take ? 'Record again' : 'Record'}</button>}
-            {phase === 'countdown' && <button className="btn lg" onClick={() => { clearTimers(); setPhase('idle'); }}>Cancel</button>}
-            {phase === 'recording' && <button className="btn primary lg" onClick={stopRecording}>■ Stop</button>}
-            {phase === 'preview' && <>
-              <button className="btn lg" onClick={discard}>Retake</button>
-              <button className="btn primary lg" onClick={keep}><Icon name="check" size={14} /> Keep{stepIdx < ep.steps.length - 1 ? ' & next' : ''}</button>
-            </>}
-            {phase === 'uploading' && <span className="mono" style={{ fontSize: 13 }}>Uploading… {pct}% — keep this page open</span>}
-            {phase === 'idle' && step.take && <span className="mono" style={{ fontSize: 12, color: 'var(--ok)' }}>✓ You already have a take for this step. Record again to replace it.</span>}
-          </div>
-          {isPart && phase === 'idle' && (
-            <div className="mono" style={{ fontSize: 12, color: 'var(--text-4)', marginTop: 10 }}>
-              The script scrolls at a natural reading pace — adjust the speed any time. A countdown appears in the last {END_WARN_SEC} seconds, and recording stops at {fmt(step.maxSec)}.
             </div>
-          )}
-        </>
-      )}
 
-      {stepIdx === 'review' && (
-        <div className="col" style={{ gap: 10 }}>
-          {ep.steps.map((s, i) => (
-            <div key={s.slot} style={card}>
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: s.take ? 8 : 0 }}>
-                <strong>{s.take ? <span style={{ color: 'var(--ok)' }}>✓ </span> : null}{s.label}</strong>
-                <button className="btn sm" onClick={() => goStep(i)}>{s.take ? 'Re-record' : 'Record'}</button>
-              </div>
-              {s.take
+            {/* Teleprompter — above the camera preview so your eyes stay near the lens. */}
+            <div ref={promptRef} className={isPart ? 'rec-prompt' : 'rec-prompt rec-prompt-lead'} style={{
+              overflow: 'hidden', background: '#111', color: '#f5f0e6', borderRadius: 'var(--r-sm)',
+              padding: '20px 26px', fontSize: isPart ? 28 : 30, lineHeight: 1.5, whiteSpace: 'pre-wrap',
+              textAlign: isPart ? 'left' : 'center', position: 'relative',
+            }}>
+              {step.text}
+              {/* run-out space so the last lines can scroll up to eye level */}
+              {isPart && <div style={{ height: 200 }} />}
+            </div>
+
+            {/* Camera preview / playback */}
+            <div className={video ? 'rec-preview' : 'rec-preview rec-preview-voice'} style={{ position: 'relative', background: '#000', borderRadius: 'var(--r-sm)', overflow: 'hidden' }}>
+              {phase === 'preview' || phase === 'uploading'
                 ? (video
-                  ? <video src={api.portalTakeUrl(s.take.id)} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: 260, background: '#000', borderRadius: 4 }} />
-                  : <audio src={api.portalTakeUrl(s.take.id)} controls preload="metadata" style={{ width: '100%' }} />)
-                : <div className="mono" style={{ fontSize: 12, color: 'var(--accent)' }}>Not recorded yet</div>}
+                  ? <video key={'take-' + (take ? take.url : 'none')} src={take && take.url} controls playsInline style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+                  : <div style={{ padding: 20 }}><audio src={take && take.url} controls style={{ width: '100%' }} /></div>)
+                : (video
+                  ? <video key="live-camera" ref={camRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'contain', transform: 'scaleX(-1)', display: 'block' }} />
+                  : <div style={{ padding: 24, display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <Icon name="mic" size={20} style={{ color: '#f5f0e6' }} />
+                      <div style={{ flex: 1, height: 10, background: '#333', borderRadius: 5, overflow: 'hidden' }}>
+                        <div style={{ width: `${Math.round(level * 100)}%`, height: '100%', background: 'var(--ok)', transition: 'width .08s' }} />
+                      </div>
+                    </div>)}
+              {video && phase !== 'preview' && phase !== 'uploading' && (
+                <div className="mono" style={{ position: 'absolute', left: 10, bottom: 8, fontSize: 12, color: '#fff', background: 'rgba(0,0,0,.45)', padding: '2px 8px', borderRadius: 4 }}>
+                  Stay centred in the frame
+                </div>
+              )}
+              {phase === 'countdown' && (
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,.45)', color: '#fff', fontSize: 96, fontWeight: 700 }}>{count}</div>
+              )}
+              {phase === 'recording' && isPart && remaining <= END_WARN_SEC && (
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(30,24,20,.62)', color: '#fff', textShadow: '0 2px 8px rgba(0,0,0,.7)' }}>
+                  <div style={{ fontSize: 96, fontWeight: 700, lineHeight: 1 }}>{Math.ceil(remaining)}</div>
+                  <div className="mono" style={{ fontSize: 14, marginTop: 6 }}>Recording ends in {Math.ceil(remaining)} second{Math.ceil(remaining) === 1 ? '' : 's'}</div>
+                </div>
+              )}
             </div>
-          ))}
-          <div className="row" style={{ gap: 10, alignItems: 'center', marginTop: 4 }}>
+
+            {/* Controls — always in view */}
+            <div className="rec-controls row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {(phase === 'idle') && <button className="btn primary lg" onClick={start} disabled={!stream}>● {step.take ? 'Record again' : 'Record'}</button>}
+              {phase === 'countdown' && <button className="btn lg" onClick={() => { clearTimers(); setPhase('idle'); }}>Cancel</button>}
+              {phase === 'recording' && <button className="btn primary lg" onClick={stopRecording}>■ Stop</button>}
+              {phase === 'preview' && <>
+                <button className="btn lg" onClick={discard}>Retake</button>
+                <button className="btn primary lg" onClick={keep}><Icon name="check" size={14} /> Keep{stepIdx < ep.steps.length - 1 ? ' & next' : ''}</button>
+              </>}
+              {phase === 'uploading' && <span className="mono" style={{ fontSize: 13 }}>Uploading… {pct}% — keep this page open</span>}
+              {phase === 'idle' && step.take && <span className="mono" style={{ fontSize: 12, color: 'var(--ok)' }}>✓ You already have a take. Record again to replace it.</span>}
+            </div>
+          </>
+        )}
+
+        {stepIdx === 'review' && (
+          <div className="rec-review col" style={{ gap: 10 }}>
+            {ep.steps.map((s, i) => (
+              <div key={s.slot} style={card}>
+                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: s.take ? 8 : 0 }}>
+                  <strong>{s.take ? <span style={{ color: 'var(--ok)' }}>✓ </span> : null}{s.label}</strong>
+                  <button className="btn sm" onClick={() => goStep(i)}>{s.take ? 'Re-record' : 'Record'}</button>
+                </div>
+                {s.take
+                  ? (video
+                    ? <video src={api.portalTakeUrl(s.take.id)} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: 260, background: '#000', borderRadius: 4 }} />
+                    : <audio src={api.portalTakeUrl(s.take.id)} controls preload="metadata" style={{ width: '100%' }} />)
+                  : <div className="mono" style={{ fontSize: 12, color: 'var(--accent)' }}>Not recorded yet</div>}
+              </div>
+            ))}
+          </div>
+        )}
+        {stepIdx === 'review' && (
+          <div className="rec-controls row" style={{ gap: 10, alignItems: 'center' }}>
             <button className="btn primary lg" onClick={submit} disabled={!ep.complete}><Icon name="send" size={14} /> Submit episode</button>
             {!ep.complete && <span className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>Record every step to submit.</span>}
           </div>
+        )}
+      </div>
+
+      {/* Right panel: episode, steps, options */}
+      <aside className="rec-side">
+        <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => { if (!busy) { discard(); onBack(); } }} disabled={busy}><Icon name="arrow-l" size={12} /> All episodes</button>
+        <div>
+          <strong style={{ fontSize: 16, lineHeight: 1.3, display: 'block' }}>{ep.label}</strong>
+          <span className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>{video ? 'Video' : 'Voice'} · {ep.recorded} of {ep.steps.length} recorded</span>
         </div>
-      )}
+
+        <div className="label" style={{ marginTop: 6 }}>STEPS</div>
+        <div className="col" style={{ gap: 4 }}>
+          {ep.steps.map((s, i) => (
+            <button key={s.slot} className="btn sm" onClick={() => goStep(i)} disabled={busy}
+              style={{ justifyContent: 'flex-start', width: '100%', borderColor: stepIdx === i ? 'var(--accent)' : 'var(--border)', color: s.take ? 'var(--ok)' : undefined }}>
+              {s.take ? '✓ ' : ''}{s.label}
+            </button>
+          ))}
+          <button className="btn sm" onClick={() => goStep('review')} disabled={busy}
+            style={{ justifyContent: 'flex-start', width: '100%', borderColor: stepIdx === 'review' ? 'var(--accent)' : 'var(--border)' }}>Review & submit</button>
+        </div>
+
+        {isPart && (
+          <>
+            <div className="label" style={{ marginTop: 6 }}>SCROLL SPEED</div>
+            <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+              <button className="btn sm" onClick={speedDown}>▼ Slower</button>
+              <span className="mono" style={{ fontSize: 12, minWidth: 34, textAlign: 'center' }}>{speed.toFixed(1)}×</span>
+              <button className="btn sm" onClick={speedUp}>▲ Faster</button>
+            </div>
+          </>
+        )}
+
+        {step && step.kind === 'lead' && (
+          <div style={{ ...card, borderColor: 'var(--gold)', fontSize: 13, padding: 12 }}>{LEAD_NOTE}</div>
+        )}
+        {isPart && (
+          <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-4)', lineHeight: 1.5 }}>
+            The script scrolls at a natural reading pace. A countdown appears in the last {END_WARN_SEC} seconds, and recording stops at {fmt(step.maxSec)}.
+          </div>
+        )}
+      </aside>
     </div>
   );
 }
