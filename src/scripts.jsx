@@ -4,7 +4,9 @@
 
 import React, { useState, useEffect, useRef } from 'react'
 import { api, generateVideo, listVideos, hedraModels } from './api.js'
-import { clientToken } from './dashboard-api.js'
+import { clientToken, ep as epApi } from './dashboard-api.js'
+import { scriptEpLabel } from './episodes.jsx'
+import { slotForPart } from './parts.js'
 import { fmtStamp, Icon, ensureOperatorName, authOperatorName, ExpressionTags, buildArchiveZip, SendReviewModal, ApprovalMethodModal, approvalMethodLabel, buildMotionPrompt } from './shared.jsx'
 import { TopicsSection, LookPicker } from './brief.jsx'
 import { HighlightedText, locateQuote } from './annotate.jsx'
@@ -180,7 +182,7 @@ const printScript = (h, label) => {
   setTimeout(() => w.print(), 250);
 };
 
-const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStudio, topicRequest, onTopicConsumed, scriptRequest, onScriptRequestConsumed } = {}) => {
+const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClient, onBackToStudio, topicRequest, onTopicConsumed, scriptRequest, onScriptRequestConsumed } = {}) => {
   const [clients, setClients] = useState([]);
   const [clientId, setClientId] = useState(null);
   const [brief, setBrief] = useState(null);
@@ -195,6 +197,8 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
   const [provider, setProvider] = useState('claude');
   const [results, setResults] = useState([]);
   const [history, setHistory] = useState([]);
+  const [ugcByScript, setUgcByScript] = useState({});   // longform id -> client's recording (portal Record)
+  const [ugcBusy, setUgcBusy] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [sendScript, setSendScript] = useState(null);   // script being sent for approval (opens the modal)
@@ -313,6 +317,15 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
     setHolds([]); api.listHolds(clientId).then(h => setHolds(h || [])).catch(() => {});
     api.channels(clientId).then(ch => { if (Array.isArray(ch) && ch.length) setChannels(ch); }).catch(() => {});
   }, [clientId]);
+
+  // Client-recorded episodes: whenever the script list changes, fetch the takes
+  // the client has made in the portal (status + "Build episode from recording").
+  useEffect(() => {
+    if (!clientId || !history.some(isUgc)) return;
+    epApi.ugcList(clientId)
+      .then((u) => setUgcByScript(Object.fromEntries(((u && u.episodes) || []).map((e) => [e.scriptId, e]))))
+      .catch(() => {});
+  }, [clientId, history]);
 
   const activePreset = GENERATION_PRESETS.find((p) => p.key === preset) || GENERATION_PRESETS[0];
   // Only channels the server actually knows about (guards a stale bundle
@@ -590,6 +603,31 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
 
   const APPROVAL_LABEL = { pending: 'pending approval', changes_requested: 'changes added', changes_completed: 'changes verified', approved: 'approved', approved_with_changes: 'approved w/ changes', in_production: 'in production' };
   const PRODUCTION_LABEL = { casting: 'production – casting', episode: 'production – episode', ready_to_distribute: 'ready to distribute', scheduled: 'scheduled to post' };
+  // Put the client's submitted takes into the episode: reuse the episode linked
+  // to this longform (or create it), fill Part 1/2/3 from the part takes with the
+  // video kept, then open it in Episodes.
+  const buildFromRecording = async (h) => {
+    const rec = ugcByScript[h.id];
+    const parts = rec ? rec.steps.filter((s) => s.kind === 'part') : [];
+    if (!parts.length || parts.some((s) => !s.take)) { setErr('The client has not recorded every part yet.'); return; }
+    setUgcBusy(h.id); setErr('');
+    try {
+      const eps = await epApi.list(clientId);
+      const list = Array.isArray(eps) ? eps : (eps && eps.episodes) || [];
+      let target = list.find((e) => e.script_id === h.id);
+      if (target && !window.confirm(`"${target.title}" already exists. Replace its main recording with the client's recording?`)) { setUgcBusy(null); return; }
+      if (!target) target = await epApi.create(clientId, scriptEpLabel(h), (h.topic && h.topic.trim()) || undefined, h.job_number || undefined, h.id);
+      for (let i = 0; i < parts.length; i++) {
+        setBatchMsg(`Converting the client's recording — part ${i + 1} of ${parts.length}…`);
+        await epApi.useUgc(clientId, target.id, parts[i].take.id, slotForPart(i + 1));
+      }
+      setBatchMsg(`Client's recording added to ${scriptEpLabel(h)}.`);
+      await refreshHistory();
+      if (onOpenEpisode) onOpenEpisode(clientId, target.id);
+    } catch (e) { setErr(e.message); setBatchMsg(''); }
+    finally { setUgcBusy(null); }
+  };
+
   // Avatar vs client-recorded applies to the whole episode set (server mirrors it across the batch).
   const changeProductionMode = async (h, mode) => {
     if (!mode || mode === (h.production_mode || 'avatar')) return;
@@ -1167,6 +1205,26 @@ const ScriptsView = ({ onCastScript, activeClientId, onSelectClient, onBackToStu
                     {PRODUCTION_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
                   </select>
                 )}
+                {isUgc(h) && h.channel === 'longform' && !ridesOnLongform(h) && (() => {
+                  const rec = ugcByScript[h.id];
+                  const parts = rec ? rec.steps.filter((s) => s.kind === 'part') : [];
+                  const ready = parts.length > 0 && parts.every((s) => s.take);
+                  const status = !rec ? 'not recorded yet'
+                    : rec.submittedAt ? `submitted ${String(rec.submittedAt).slice(0, 10)}`
+                    : `${rec.recorded} of ${rec.steps.length} recorded, not submitted`;
+                  return (
+                    <>
+                      <span className="mono" style={{ fontSize: 11, color: rec && rec.submittedAt ? 'var(--ok)' : 'var(--text-3)' }}
+                        title="The client records this episode in their portal (Record).">Client recording: {status}</span>
+                      {ready && (
+                        <button className="btn sm" disabled={ugcBusy === h.id} onClick={() => buildFromRecording(h)}
+                          title="Put the client's part takes into the episode's Part 1/2/3 slots (video kept), then open it.">
+                          <Icon name="play" size={12} /> {ugcBusy === h.id ? 'Converting…' : 'Build episode from recording'}
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
                 {isUgc(h) && ridesOnLongform(h) && <span className="mono" style={{ fontSize: 11, color: 'var(--gold-2)' }} title="The client records this episode in their portal, so there is nothing to cast.">{productionLabel(h)}</span>}
                 {onCastScript && !isUgc(h) && (() => {
                   // A multi-part longform casts one part at a time (each part is its own render + episode slot).
