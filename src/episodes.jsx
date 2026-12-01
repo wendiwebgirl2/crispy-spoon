@@ -78,6 +78,55 @@ const baseSubject = (e) => {
   return (m2 ? m2[1] : t).trim() || 'Untitled episode';
 };
 
+// Trim a music slot (generated intros are ~20s — keep a quick sting) and save it
+// to the client's Assets as 'music' so "Client asset…" can reuse it on any episode.
+// Trims always cut from the slot's original, so they can be redone longer or shorter.
+function AudioTrimBar({ cid, epId, slot, onChanged }) {
+  const [start, setStart] = useState(0);
+  const [length, setLength] = useState(6);
+  const [fade, setFade] = useState(true);
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+  const trim = async () => {
+    setBusy('trim'); setMsg('');
+    try {
+      const r = await ep.trimAudio(cid, epId, { slot, start: Number(start) || 0, length: Number(length), fadeOut: fade });
+      setMsg(`Trimmed to ${r.length}s${r.fullLength ? ` (from ${r.fullLength}s — trim again any time to change it)` : ''}.`);
+      if (onChanged) await onChanged();
+    } catch (e) { setMsg(e.message); } finally { setBusy(''); }
+  };
+  const save = async () => {
+    const name = window.prompt('Name this in the client\'s music library:', slot === 'outro_music' ? 'Outro music' : 'Intro music');
+    if (name == null) return;
+    setBusy('save'); setMsg('');
+    try {
+      const r = await ep.saveAudioAsset(cid, epId, slot, name);
+      setMsg(`Saved to the music library as "${r.filename}" — pick it from "Client asset…" on any episode.`);
+      if (onChanged) await onChanged();
+    } catch (e) { setMsg(e.message); } finally { setBusy(''); }
+  };
+  const num = { ...inputStyle, width: 64, padding: '4px 6px' };
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>Trim: start</span>
+        <input type="number" min="0" step="0.5" value={start} onChange={(e) => setStart(e.target.value)} style={num} />
+        <span className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>keep</span>
+        <input type="number" min="1" step="0.5" value={length} onChange={(e) => setLength(e.target.value)} style={num} />
+        <span className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>seconds</span>
+        <label className="row" style={{ gap: 4, alignItems: 'center', fontSize: 12 }}>
+          <input type="checkbox" checked={fade} onChange={(e) => setFade(e.target.checked)} /> fade out
+        </label>
+        <button className="btn sm" onClick={trim} disabled={!!busy || !(Number(length) > 0)}>{busy === 'trim' ? 'Trimming…' : 'Trim'}</button>
+        <button className="btn sm" onClick={save} disabled={!!busy} title="Save this audio to the client's Assets (music) to reuse it on other episodes.">
+          <Icon name="download" size={12} /> {busy === 'save' ? 'Saving…' : 'Save to library'}
+        </button>
+      </div>
+      {msg && <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 4 }}>{msg}</div>}
+    </div>
+  );
+}
+
 function SlotCard({ name, label, pathField, full, busy, audioOpts, recordings = [], avatarVideos = [], assets = [], onUseAsset, onStillSec, onUpload, onSynth, onUseRecording, onUseVideo, onClearVideo, onClearSlot }) {
   const [recPick, setRecPick] = useState('');
   const [vidPick, setVidPick] = useState('');
@@ -616,6 +665,12 @@ function EpisodeEditor({ cid, epId, onChange, assetsBump, scripts }) {
     try { await ep.genCover(cid, epId, { prompt: coverPrompt, provider: coverProvider, overlayText: coverOverlay, aspect: full.output_aspect || '16:9' }); setBust(Date.now()); await refresh(); }
     catch (e) { setErr(e.message); } finally { setBusy(''); }
   };
+  // After a trim / save-to-library: reload the player and the asset dropdowns.
+  const afterAudioEdit = async () => {
+    setBust(Date.now());
+    await refresh();
+    api.listAssets(cid).then((r) => setAssets((Array.isArray(r) ? r : (r && r.assets ? r.assets : [])).filter((a) => a.hasFile !== false && a.kind !== 'thumb'))).catch(() => {});
+  };
   const genIntroMusic = async () => {
     setBusy('intro_music'); setErr('');
     try { await ep.genIntroMusic(cid, epId, introMusicPrompt); await refresh(); }
@@ -793,6 +848,7 @@ function EpisodeEditor({ cid, epId, onChange, assetsBump, scripts }) {
           <input type="file" onChange={(e) => doUpload('intro_music', e.target.files[0])} title="Upload an audio file" style={{ fontSize: 12, maxWidth: 200 }} />
         </div>
         {full.intro_music_path && <audio controls src={ep.slotUrl(cid, epId, 'intro_music') + '?b=' + bust} style={{ width: '100%', marginTop: 8 }} />}
+        {full.intro_music_path && <AudioTrimBar cid={cid} epId={epId} slot="intro_music" onChanged={afterAudioEdit} />}
         {!full.intro_music_path && introMusicSet && <div className="mono" style={{ color: 'var(--ok)', marginTop: 8 }}>● {introMusicKind} set</div>}
       </div>
 
@@ -896,6 +952,7 @@ function EpisodeEditor({ cid, epId, onChange, assetsBump, scripts }) {
           <input type="file" onChange={(e) => doUpload('outro_music', e.target.files[0])} title="Upload an audio file" style={{ fontSize: 12, maxWidth: 200 }} />
         </div>
         {full.outro_music_path && <audio controls src={ep.slotUrl(cid, epId, 'outro_music') + '?b=' + bust} style={{ width: '100%', marginTop: 8 }} />}
+        {full.outro_music_path && <AudioTrimBar cid={cid} epId={epId} slot="outro_music" onChanged={afterAudioEdit} />}
         {!full.outro_music_path && outroMusicSet && <div className="mono" style={{ color: 'var(--ok)', marginTop: 8 }}>● {outroMusicKind} set</div>}
       </div>
 

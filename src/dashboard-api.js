@@ -27,6 +27,9 @@ export const ep = {
   musicMode: (cid, id, mode) => put(`/api/clients/${cid}/episodes/${id}/music/mode`, { mode }),
   genIntroMusic: (cid, id, prompt) => post(`/api/clients/${cid}/episodes/${id}/intro-music/generate`, { prompt }),
   genOutroMusic: (cid, id, prompt) => post(`/api/clients/${cid}/episodes/${id}/outro-music/generate`, { prompt }),
+  // Trim a music slot (always from its original) / save it to the client's music library.
+  trimAudio: (cid, id, body) => post(`/api/clients/${cid}/episodes/${id}/trim-audio`, body),
+  saveAudioAsset: (cid, id, slot, name) => post(`/api/clients/${cid}/episodes/${id}/save-audio-asset`, { slot, name }),
   stitch: (cid, id) => post(`/api/clients/${cid}/episodes/${id}/stitch`, {}),
   stitchStatus: (cid, id) => get(`/api/clients/${cid}/episodes/${id}/stitch`),
   useVideo: (cid, id, slot, videoUrl, label) => post(`/api/clients/${cid}/episodes/${id}/use-video`, { slot, videoUrl, label }),
