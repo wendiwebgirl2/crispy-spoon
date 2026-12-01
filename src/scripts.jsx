@@ -182,6 +182,78 @@ const printScript = (h, label) => {
   setTimeout(() => w.print(), 250);
 };
 
+// Shortform clips cut from the client's own longform recording (UGC slice 5):
+// one row per shortform — which part it came from, the span, how well the
+// quote matched — with Adjust (hand-set start/end, re-cut) and Make/Re-make.
+const fmtSec = (s) => (s == null ? '–' : `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`);
+function UgcClipsPanel({ clientId, lf, history, onOpenEpisode }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  const [edit, setEdit] = useState(null);   // { sfId, start, end }
+  const load = React.useCallback(() => epApi.ugcClips(clientId, lf.id).then((d) => { setErr(''); setData(d); }).catch((e) => setErr(e.message)), [clientId, lf.id]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {   // poll while clips are being made
+    if (!data || !data.running) return undefined;
+    const t = setTimeout(load, 3000);
+    return () => clearTimeout(t);
+  }, [data, load]);
+  const cut = async (body) => {
+    try { await epApi.cutUgcClips(clientId, lf.id, body); setEdit(null); await load(); }
+    catch (e) { setErr(e.message); }
+  };
+  const clips = (data && data.clips) || [];
+  const running = !!(data && data.running);
+  const sfLabel = (id) => { const s = history.find((x) => x.id === id); return s ? `SF${s.variant || ''}` : `#${id}`; };
+  const anyManual = clips.some((c) => c.auto === 0);
+  const inp = { width: 70, height: 26, fontSize: 12, background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 4, padding: '0 6px', fontFamily: 'var(--f-mono)' };
+  return (
+    <div style={{ flexBasis: '100%', marginTop: 6, padding: '8px 10px', border: '1px dashed var(--border)', borderRadius: 'var(--r-sm)' }}>
+      <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span className="label">SHORTFORM CLIPS</span>
+        <button className="btn sm" disabled={running}
+          onClick={() => { if (!anyManual || window.confirm('Re-make every clip? Clips you adjusted by hand will be re-matched automatically.')) cut({}); }}
+          title="Find each shortform's quote in the client's longform recording, add their lead-in take, and make a 9:16 clip in the shortform's episode.">
+          <Icon name="sparkle" size={12} /> {running ? 'Making clips…' : clips.length ? 'Re-make all clips' : 'Make shortform clips'}
+        </button>
+        {running && <span className="mono" style={{ fontSize: 11, color: 'var(--text-3)' }}>Transcribing and cutting — this can take a few minutes.</span>}
+      </div>
+      {err && <div className="mono" style={{ fontSize: 11, color: 'var(--accent)', marginTop: 4 }}>{err}</div>}
+      {clips.map((c) => (
+        <div key={c.sf_script_id} className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 6, fontSize: 12 }}>
+          <strong className="mono" style={{ minWidth: 34 }}>{sfLabel(c.sf_script_id)}</strong>
+          {c.status === 'pending' && <span className="mono" style={{ color: 'var(--text-3)' }}>working…</span>}
+          {c.status === 'error' && <span className="mono" style={{ color: 'var(--accent)' }}>✕ {c.error}</span>}
+          {c.status === 'done' && (edit && edit.sfId === c.sf_script_id ? (
+            <>
+              <span className="mono">{String(c.part_slot || '').replace('part', 'Part ')} from</span>
+              <input type="number" step="0.1" min="0" value={edit.start} onChange={(e) => setEdit({ ...edit, start: e.target.value })} style={inp} />
+              <span className="mono">to</span>
+              <input type="number" step="0.1" min="0" value={edit.end} onChange={(e) => setEdit({ ...edit, end: e.target.value })} style={inp} />
+              <span className="mono" style={{ color: 'var(--text-4)' }}>seconds</span>
+              <button className="btn sm" onClick={() => cut({ sfId: c.sf_script_id, start: Number(edit.start), end: Number(edit.end) })}>Re-cut</button>
+              <button className="btn sm" onClick={() => setEdit(null)}>Cancel</button>
+            </>
+          ) : (
+            <>
+              <span className="mono" style={{ color: 'var(--ok)' }}>✓</span>
+              <span className="mono">{String(c.part_slot || '').replace('part', 'Part ')} {fmtSec(c.start_sec)}–{fmtSec(c.end_sec)}</span>
+              <span className="mono" style={{ color: 'var(--text-4)' }}>{c.has_lead ? '+ lead-in' : 'no lead-in take'}</span>
+              {c.auto === 0
+                ? <span className="mono" style={{ color: 'var(--text-3)' }}>set by hand</span>
+                : <span className="mono" style={{ color: c.match < 0.7 ? 'var(--gold-2)' : 'var(--text-4)' }}
+                    title={c.match < 0.7 ? 'Less than 70% of the quote was found word for word — the client may have gone off-script. Play it and adjust if needed.' : 'Share of the quote found word for word in the recording.'}>
+                    match {Math.round((c.match || 0) * 100)}%{c.match < 0.7 ? ' — check' : ''}
+                  </span>}
+              <button className="btn sm" disabled={running} onClick={() => setEdit({ sfId: c.sf_script_id, start: c.start_sec, end: c.end_sec })}>Adjust</button>
+              {c.episode_id && onOpenEpisode && <button className="btn sm" onClick={() => onOpenEpisode(clientId, c.episode_id)}>Open episode</button>}
+            </>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClient, onBackToStudio, topicRequest, onTopicConsumed, scriptRequest, onScriptRequestConsumed } = {}) => {
   const [clients, setClients] = useState([]);
   const [clientId, setClientId] = useState(null);
@@ -1243,6 +1315,7 @@ const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClie
                           : <span className="mono" style={{ fontSize: 11, color: 'var(--text-4)' }}
                               title="The episode appears in the client's Record section once the script is approved.">approve first, then send to record</span>
                       )}
+                      {rec && rec.submittedAt && <UgcClipsPanel clientId={clientId} lf={h} history={history} onOpenEpisode={onOpenEpisode} />}
                       {ready && (
                         <button className="btn sm" disabled={ugcBusy === h.id} onClick={() => buildFromRecording(h)}
                           title="Put the client's part takes into the episode's Part 1/2/3 slots (video kept), then open it.">
