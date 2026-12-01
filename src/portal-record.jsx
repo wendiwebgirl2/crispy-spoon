@@ -177,7 +177,8 @@ function EpisodeRecorder({ ep: initial, onBack, onChanged }) {
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser cannot record. Please use the latest Chrome, Safari or Edge.');
         s = await navigator.mediaDevices.getUserMedia(video
-          ? { video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: { echoCancellation: true, noiseSuppression: true } }
+          // 1080p when the camera has it: the vertical shortform clips are cropped from this frame.
+          ? { video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: 'user' }, audio: { echoCancellation: true, noiseSuppression: true } }
           : { audio: { echoCancellation: true, noiseSuppression: true } });
         if (!live) { s.getTracks().forEach((t) => t.stop()); return; }
         setStream(s);
@@ -231,7 +232,7 @@ function EpisodeRecorder({ ep: initial, onBack, onChanged }) {
     const mimeType = pickMime(video);
     let rec;
     try {
-      rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), ...(video ? { videoBitsPerSecond: 2_500_000 } : {}), audioBitsPerSecond: 128_000 });
+      rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), ...(video ? { videoBitsPerSecond: 5_000_000 } : {}), audioBitsPerSecond: 128_000 });
     } catch (e) { setErr('Recording could not start: ' + e.message); setPhase('idle'); return; }
     chunksRef.current = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunksRef.current.push(e.data); };
