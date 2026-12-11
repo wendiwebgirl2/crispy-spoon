@@ -1,6 +1,7 @@
 import React from 'react'
 import { Icon } from './shared.jsx'
 import { BriefView } from './brief.jsx'
+import { LifecyclePanel } from './lifecycle.jsx'
 
 // Client workspace. The Brief is edited here; every other area has a single
 // source elsewhere (Scripts / Invitations / Episodes views, and Studio for
@@ -52,6 +53,8 @@ function ClientDetailView({ client, onBack, onOpenStudio, onNavigate, onSendTopi
           </button>
         )}
       </div>
+
+      <LifecyclePanel client={client} />
 
       <BriefView clientId={client.id} onSendTopicToScripts={onSendTopicToScripts} />
     </div>

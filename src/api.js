@@ -427,6 +427,14 @@ export const api = {
   // Same PATCH /clients/:id endpoint as renameClient — only the fields present change.
   updateClientCadence: (id, { startDate, blogDay, postTime }) => vcReq(`/clients/${id}`, { method: "PATCH", body: JSON.stringify({ startDate, blogDay, postTime }) }),
   deleteClient: (id) => vcReq(`/clients/${id}`, { method: "DELETE" }),
+  // ---- client lifecycle: baseline reports, retire, purge (admin only) ----
+  lifecycle: (id) => vcReq(`/clients/${id}/lifecycle`),
+  lifecyclePreview: (id) => vcReq(`/clients/${id}/lifecycle/preview`),
+  saveBaseline: (id, payload) => vcReq(`/clients/${id}/lifecycle/baseline`, { method: "POST", body: JSON.stringify(payload) }),
+  retireClient: (id, payload) => vcReq(`/clients/${id}/lifecycle/retire`, { method: "POST", body: JSON.stringify(payload) }),
+  reactivateClient: (id) => vcReq(`/clients/${id}/lifecycle/reactivate`, { method: "POST", body: "{}" }),
+  purgeClientNow: (id, payload) => vcReq(`/clients/${id}/lifecycle/purge-now`, { method: "POST", body: JSON.stringify(payload) }),
+  lifecycleReportUrl: (id) => `${VC_BASE}/clients/${id}/lifecycle/report.pdf`,
   getBrief: (id) => vcReq(`/clients/${id}/brief`),
   putBrief: (id, payload) => vcReq(`/clients/${id}/brief`, { method: "PUT", body: JSON.stringify(payload) }),
   verifyBriefQA: (id, name) => vcReq(`/clients/${id}/brief/qa`, { method: "PUT", body: JSON.stringify({ name }) }),

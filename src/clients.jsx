@@ -16,6 +16,7 @@ function ClientsView({ activeClientId, onSelect, onOpenClient }) {
   // Only admins may create or delete clients (the server enforces this too, but
   // hide the controls so an editor never triggers the destructive delete cascade).
   const [isAdmin, setIsAdmin] = useState(false);
+  const [showRetired, setShowRetired] = useState(false);
   useEffect(() => { api.me().then((m) => setIsAdmin(m && m.role === 'admin')).catch(() => setIsAdmin(false)); }, []);
 
   const load = async () => {
@@ -141,7 +142,12 @@ function ClientsView({ activeClientId, onSelect, onOpenClient }) {
         <div className="mono" style={{ color: 'var(--text-3)' }}>No clients yet — add your first above.</div>
       ) : (
         <div className="col" style={{ gap: 8 }}>
-          {clients.map((c) => {
+          {clients.some((c) => c.lifecycle_status === 'retired') && (
+            <label className="row mono" style={{ gap: 6, alignItems: 'center', fontSize: 12, color: 'var(--text-3)' }}>
+              <input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} /> Show retired clients ({clients.filter((c) => c.lifecycle_status === 'retired').length})
+            </label>
+          )}
+          {clients.filter((c) => showRetired || c.lifecycle_status !== 'retired').map((c) => {
             const active = c.id === activeClientId;
             return (
               <div
@@ -158,6 +164,7 @@ function ClientsView({ activeClientId, onSelect, onOpenClient }) {
                     id {c.id}{c.created_at ? ` · added ${String(c.created_at).slice(0, 10)}` : ''}
                   </div>
                 </div>
+                {c.lifecycle_status === 'retired' && <span className="badge" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>retired</span>}
                 {active && <span className="badge" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>selected</span>}
                 <button className="btn sm" onClick={() => onOpenClient?.(c)}>
                   Open <Icon name="send" size={13} />
