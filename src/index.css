@@ -113,7 +113,10 @@
   /* —— shell layout —— */
   .shell {
     display: grid;
-    grid-template-columns: var(--side-w) 1fr;
+    /* minmax(0, 1fr), not 1fr: a plain 1fr track grows to its widest
+       unwrappable content (the header's client chip + status line + search),
+       which pushed the whole page past the window and cut off the right side. */
+    grid-template-columns: var(--side-w) minmax(0, 1fr);
     grid-template-rows: 100%;
     height: 100vh;
     width: 100vw;
@@ -240,7 +243,9 @@
   .main {
     display: grid;
     grid-template-rows: var(--hd-h) 1fr;
+    grid-template-columns: minmax(0, 1fr);
     min-height: 0;
+    min-width: 0;
     background: var(--bg);
   }
   .hd {
@@ -251,6 +256,8 @@
     padding: 0 var(--pad);
     gap: 16px;
     background: var(--surface);
+    min-width: 0;
+    overflow: hidden;
   }
   .hd-title {
     font-family: var(--f-sans);
@@ -450,12 +457,22 @@
 
 /* Shell chrome: keep the sidebar + header usable instead of squeezing the
    view underneath them as the window narrows. */
+/* Studio cast view: a 420px settings rail. Stack it under the main column
+   once sidebar (232) + rail (420) + a usable main column no longer fit. */
+@media (max-width: 1240px) {
+  .rail-420 { grid-template-columns: minmax(0, 1fr) !important; }
+  .rail-420 > .rail-aside-320 {
+    border-left: none !important;
+    border-top: 1px solid var(--border) !important;
+  }
+  .hd-search { width: 180px; }
+}
 @media (max-width: 900px) {
   :root { --pad: 18px; }
   .hd-search { width: 160px; }
 }
 @media (max-width: 760px) {
-  .shell { grid-template-columns: 190px 1fr !important; }
+  .shell { grid-template-columns: 190px minmax(0, 1fr) !important; }
   .hd-search { display: none; }
 }
 

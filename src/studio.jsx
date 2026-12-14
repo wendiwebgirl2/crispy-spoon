@@ -1185,7 +1185,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
       {renderMode === 'assembly'
         ? <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}><EpisodesView activeClientId={clientId} episodeRequest={stitchRequest} onEpisodeRequestConsumed={() => setStitchRequest(null)} /></div>
         : (
-          <div className="rail-320" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 420px', flex: 1, minHeight: 0 }}>
+          <div className="rail-320 rail-420" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 420px', flex: 1, minHeight: 0 }}>
             {/* —— center: script editor + queue —— */}
             <div style={{ overflow: 'auto', padding: 'var(--pad)' }}>
               <div className="row" style={{ justifyContent: 'space-between', marginBottom: 24 }}>
@@ -1322,7 +1322,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
               ) : queue.length === 0 ? (
                 <div className="mono" style={{ color: 'var(--text-4)' }}>No casts yet for this client.</div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
                   {queue.map(v => (
                     <CastCard key={v.id} video={v} avatars={avatars} meta={castMeta[v.id]}
                       onRename={() => renameCast(v)} onEdit={() => openEditCast(v)} onDelete={() => deleteCast(v)} onDownloadAudio={() => downloadAudio(v)} onWaveform={() => downloadWaveform(v)}
