@@ -940,6 +940,14 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
       setEditCast(null); await reloadQueue();
     } catch (e) { alert(e.message || 'Save failed'); }
   };
+  // Cost tiers (Billing page): when a client is over their tier and set to
+  // "pause", don't start a paid render. A failed check never blocks a render.
+  const assertNotPaused = async () => {
+    if (clientId == null) return;
+    let st;
+    try { st = await api.tierStatus(clientId); } catch { return; }
+    if (st && st.paused) throw new Error(`AI spend for this client is paused: $${Number(st.monthCost).toFixed(2)} used this month, over the Tier ${st.tier} limit of $${Number(st.limit).toFixed(2)}. Raise their tier on the Billing page to continue.`);
+  };
   const recastVideo = async () => {
     if (!editCast || !editCastScript.trim()) { alert('Script is empty.'); return; }
     setRecasting(true);
@@ -948,6 +956,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
         await renameVideo(editCast.id, editCastTitle.trim(), token).catch(() => {});
       }
       const recastPromptText = customMotion.trim() || DELIVERY_PROMPTS[delivery];
+      await assertNotPaused();
       await generateVideo(editCastScript.trim(), {
         token,
         title: (editCastTitle.trim() || editCast.title || 'Untitled').replace(/(?:\s*\(recast\))+\s*$/i, '') + ' (recast)',
@@ -1037,6 +1046,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
       const before = new Set(queue.map((q) => q.id));
       const deliveryPromptText = customMotion.trim() || DELIVERY_PROMPTS[delivery];
       const bgAsset = backgroundAssetId ? (bgAssets.find((a) => a.id === backgroundAssetId) || null) : null;
+      await assertNotPaused();
       await generateVideo(script, {
         token, title: castTitle.trim() || script.slice(0, 60), avatarId, caption,
         background: (!backgroundAssetId && backgroundColor) ? { type: 'color', value: backgroundColor } : null,

@@ -132,9 +132,10 @@ const ATTN_META = {
   rendered: { color: 'var(--accent)', label: 'Ready' },
   failed:   { color: 'var(--warn)',   label: 'Needs retry' },
   invite:   { color: 'var(--text-3)', label: 'Invite' },
+  cost:     { color: 'var(--warn)',   label: 'Over cost tier' },
 };
 // Category display order within a client — most urgent first.
-const ATTN_ORDER = ['overdue', 'failed', 'rendered', 'approved', 'invite', 'pending'];
+const ATTN_ORDER = ['overdue', 'failed', 'cost', 'rendered', 'approved', 'invite', 'pending'];
 
 function AttentionView({ onOpen, filter }) {
   const [data, setData] = React.useState(null);
@@ -473,6 +474,18 @@ function App() {
                 </div>
               ))}
             </div>
+            {alerts.disk && (alerts.disk.level === 'warn' || alerts.disk.level === 'critical') && (
+              <div className="side-nav">
+                <div className="nav-item nav-flash-loop" style={{ cursor: 'default', alignItems: 'flex-start' }}
+                  title={`The server disk is ${alerts.disk.usedPct}% full (${alerts.disk.freeGb} GB of ${alerts.disk.totalGb} GB free). Old renders are cleaned daily; free more space or add storage before it fills.`}>
+                  <Icon name="shield" size={16} stroke={1.6} className="nav-icon" style={{ color: 'var(--warn)' }} />
+                  <span style={{ fontSize: 12, color: 'var(--warn)', fontWeight: 700 }}>
+                    Server disk {alerts.disk.usedPct}% full
+                    <span style={{ display: 'block', fontWeight: 400, color: 'var(--text-3)' }}>{alerts.disk.freeGb} GB free{alerts.disk.level === 'critical' ? ' — act now' : ''}</span>
+                  </span>
+                </div>
+              </div>
+            )}
           </>
         )}
 
@@ -611,7 +624,7 @@ function App() {
           {view === 'report' && <ProductionReportView />}
           {view === 'talent' && <TalentView />}
           {view === 'analytics' && <AnalyticsView activeClientId={activeClientId} onSelectClient={setActiveClientId} />}
-          {view === 'billing' && <BillingView />}
+          {view === 'billing' && <BillingView me={me} />}
           {view === 'aicheck' && <AiCheckView activeClientId={activeClientId} onSelectClient={setActiveClientId} />}
           {view === 'ads' && <AdsView />}
         </section>

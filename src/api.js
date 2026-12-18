@@ -475,6 +475,12 @@ export const api = {
   airSchedule: (qs = '') => vcReq('/report/air-schedule' + qs),
   episodeReport: (qs = '') => vcReq('/report/episodes' + qs),
   billingOverview: (qs = '') => vcReq('/billing/overview' + qs),
+  billingRates: () => vcReq('/billing/rates'),
+  saveBillingRates: (body) => vcReq('/billing/rates', { method: 'PUT', body: JSON.stringify(body) }),
+  billingTiers: () => vcReq('/billing/tiers'),
+  saveBillingTiers: (body) => vcReq('/billing/tiers', { method: 'PUT', body: JSON.stringify(body) }),
+  setClientTier: (clientId, body) => vcReq(`/billing/tiers/clients/${clientId}`, { method: 'PUT', body: JSON.stringify(body) }),
+  tierStatus: (clientId) => vcReq(`/billing/tiers/status/${clientId}`),
   setCastApproval: (id, railwayVideoId, status, title, extra) =>
     vcReq(`/clients/${id}/casts/approval`, { method: "POST", body: JSON.stringify({ railwayVideoId, status, title, ...(extra ? { approvalMethod: extra.method, approvalMethodNote: extra.note } : {}) }) }),
   sendCastForReview: (id, railwayVideoId, title, email, note) =>
