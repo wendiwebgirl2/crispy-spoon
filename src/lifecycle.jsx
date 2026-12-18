@@ -27,22 +27,52 @@ function FollowerInputs({ fields, value, onChange }) {
   );
 }
 
+function SocialList({ social, onTick, busy }) {
+  if (!social) return <div className="mono" style={{ color: 'var(--text-3)', fontSize: 12 }}>Checking Upload-Post…</div>;
+  const accts = social.accounts || [];
+  return (
+    <div className="col" style={{ gap: 6 }}>
+      {social.error && <div className="mono" style={{ color: 'var(--accent)', fontSize: 12 }}>{social.error}</div>}
+      {!social.profile && <div className="mono" style={{ color: 'var(--text-3)', fontSize: 12 }}>No Upload-Post profile on the Brief, so nothing is connected.</div>}
+      {social.profile && !accts.length && !social.error && <div className="mono" style={{ color: 'var(--text-3)', fontSize: 12 }}>No accounts connected on Upload-Post profile "{social.profile}".</div>}
+      {accts.map((a) => (
+        <div key={a.platform} className="row mono" style={{ gap: 10, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' }}>
+          <strong style={{ minWidth: 110 }}>{a.label}</strong>
+          <span style={{ color: 'var(--text-2)' }}>{a.name || '—'}{a.handle && a.handle !== a.name ? ` · @${String(a.handle).replace(/^@/, '')}` : ''}</span>
+          <span style={{ color: a.connected ? 'var(--accent)' : 'var(--text-4)' }}>
+            {a.connected === true ? 'connected to Upload-Post' : a.disconnected_at ? `disconnected ${day(a.disconnected_at)}` : a.connected === false ? 'not connected' : ''}
+          </span>
+          {onTick && (
+            <label className="row" style={{ gap: 6, alignItems: 'center', marginLeft: 'auto' }}>
+              <input type="checkbox" checked={!!a.handed_over_at} disabled={busy} onChange={(e) => onTick(a.platform, e.target.checked)} />
+              {a.handed_over_at ? `handed over ${day(a.handed_over_at)}${a.handed_over_by ? ` by ${a.handed_over_by}` : ''}` : 'handed over to client'}
+            </label>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function RetireModal({ client, info, onClose, onDone }) {
   const [type, setType] = useState('ended');
   const [followers, setFollowers] = useState(info.signup?.followers || {});
   const [email, setEmail] = useState(info.default_email || '');
   const [note, setNote] = useState('');
   const [sendEmail, setSendEmail] = useState(true);
+  const [disconnect, setDisconnect] = useState(true);
+  const [social, setSocial] = useState(null);
   const [confirmName, setConfirmName] = useState('');
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   useEffect(() => { api.lifecyclePreview(client.id).then(setPreview).catch((e) => setPreview({ error: e.message })); }, [client.id]);
+  useEffect(() => { api.socialHandover(client.id).then(setSocial).catch((e) => setSocial({ error: e.message, accounts: [] })); }, [client.id]);
 
   const go = async () => {
     setBusy(true); setErr('');
     try {
-      const out = await api.retireClient(client.id, { type, followers, email: email.trim(), note: note.trim(), sendEmail, confirmName });
+      const out = await api.retireClient(client.id, { type, followers, email: email.trim(), note: note.trim(), sendEmail, disconnectSocial: disconnect, confirmName });
       onDone(out);
     } catch (e) { setErr(e.message || 'Could not retire.'); } finally { setBusy(false); }
   };
@@ -68,6 +98,16 @@ function RetireModal({ client, info, onClose, onDone }) {
 
         <div className="label" style={{ marginTop: 4 }}>Numbers today (for the final report)</div>
         <FollowerInputs fields={info.follower_fields} value={followers} onChange={setFollowers} />
+
+        <div className="label" style={{ marginTop: 4 }}>Social accounts</div>
+        <SocialList social={social} />
+        <label className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <input type="checkbox" checked={disconnect} onChange={(e) => setDisconnect(e.target.checked)} />
+          <span className="mono" style={{ fontSize: 12 }}>Disconnect them from Upload-Post now (publishing stops; the pages themselves are not touched)</span>
+        </label>
+        {type === 'ended' && social?.accounts?.length > 0 && (
+          <div className="mono" style={{ fontSize: 11, color: 'var(--text-3)', lineHeight: 1.5 }}>Contract ended: these pages go to the client. The email tells them which accounts will be handed over; transfer each one in its own app, then tick it off in the Social handover list on this panel.</div>
+        )}
 
         <label className="row" style={{ gap: 8, alignItems: 'center' }}>
           <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} />
@@ -123,20 +163,28 @@ function LifecyclePanel({ client }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [social, setSocial] = useState(null);
 
   useEffect(() => { api.me().then((m) => setIsAdmin(m && m.role === 'admin')).catch(() => setIsAdmin(false)); }, []);
   const load = () => api.lifecycle(client.id).then((d) => { setInfo(d); setFollowers(d.signup?.followers || {}); }).catch((e) => setErr(e.message));
   useEffect(() => { if (isAdmin) load(); }, [isAdmin, client.id]);
+  const retired = info?.status === 'retired';
+  const loadSocial = () => api.socialHandover(client.id).then(setSocial).catch((e) => setSocial({ error: e.message, accounts: [] }));
+  useEffect(() => { if (isAdmin && retired) loadSocial(); }, [isAdmin, retired, client.id]);
   if (!isAdmin || !info) return null;
 
-  const retired = info.status === 'retired';
   const act = async (fn, ok) => { setBusy(true); setErr(''); setMsg(''); try { const out = await fn(); setMsg(ok(out)); await load(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   const saveBaseline = () => act(() => api.saveBaseline(client.id, { followers }), () => { setShowBaseline(false); return 'Signup baseline saved.'; });
-  const reactivate = () => { if (window.confirm(`Reactivate ${client.name}? Portal logins come back; scheduled posts stay in draft.`)) act(() => api.reactivateClient(client.id), (o) => `Reactivated.${o.avatar_already_destroyed ? ' The avatar was already destroyed — the client must record again.' : ''}${o.media_already_deleted ? ' Media was already deleted.' : ''}`); };
+  const reactivate = () => { if (window.confirm(`Reactivate ${client.name}? Portal logins come back; scheduled posts stay in draft.`)) act(() => api.reactivateClient(client.id), (o) => `Reactivated.${o.avatar_already_destroyed ? ' The avatar was already destroyed — the client must record again.' : ''}${o.media_already_deleted ? ' Media was already deleted.' : ''}${o.social_disconnected ? ` ${o.social_disconnected} social account(s) were disconnected from Upload-Post; send the client new connect links from the Brief.` : ''}`); };
   const purgeNow = () => {
     const typed = window.prompt(`Delete ALL of ${client.name}'s media now instead of waiting? This cannot be undone.\n\nType the client name to confirm:`);
     if (typed == null) return;
     act(() => api.purgeClientNow(client.id, { confirmName: typed }), (o) => (o.log?.railway_error ? `Server files deleted, but Railway failed: ${o.log.railway_error}. It retries every 6 hours.` : 'All media deleted.'));
+  };
+  const tick = (platform, done) => act(() => api.markHandedOver(client.id, platform, done), () => (done ? 'Marked as handed over.' : 'Unticked.')).then(loadSocial);
+  const disconnectAll = () => {
+    if (!window.confirm(`Disconnect all of ${client.name}'s social accounts from Upload-Post? Publishing to them stops. The pages themselves are not changed.`)) return;
+    act(() => api.disconnectSocial(client.id), (o) => `${o.disconnected?.length ? `Disconnected: ${o.disconnected.join(', ')}.` : 'Nothing was connected.'}${o.failed?.length ? ` Failed: ${o.failed.map((f) => `${f.platform} (${f.error})`).join('; ')}` : ''}`).then(loadSocial);
   };
   const left = daysLeft(info.purge_after);
 
@@ -168,6 +216,21 @@ function LifecyclePanel({ client }) {
         </div>
       )}
 
+      {retired && (
+        <div className="col" style={{ gap: 8, marginTop: 14 }}>
+          <div className="row" style={{ alignItems: 'center', gap: 10 }}>
+            <div className="label" style={{ margin: 0 }}>SOCIAL HANDOVER</div>
+            {social?.accounts?.some((a) => a.connected) && <button className="btn sm" style={{ marginLeft: 'auto' }} onClick={disconnectAll} disabled={busy}>Disconnect from Upload-Post</button>}
+          </div>
+          <div className="mono" style={{ fontSize: 11, color: 'var(--text-3)', lineHeight: 1.5 }}>
+            {info.retire_type === 'breach'
+              ? 'Contract breach: these accounts stay with cue:creative. Disconnect them from Upload-Post so nothing more is published.'
+              : 'Transfer each page to the client in its own app (Facebook/Instagram: Meta Business Suite page access; YouTube: channel permissions), then tick it here.'}
+          </div>
+          <SocialList social={social} onTick={info.retire_type === 'breach' ? null : tick} busy={busy} />
+        </div>
+      )}
+
       {showBaseline && !retired && (
         <div className="col" style={{ gap: 10, marginTop: 12 }}>
           <div className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>Production, audience and Brief numbers are captured automatically. Add the client's starting follower counts so the final report can show growth.</div>
@@ -181,7 +244,7 @@ function LifecyclePanel({ client }) {
       {retiring && (
         <RetireModal client={client} info={info} onClose={() => setRetiring(false)} onDone={async (o) => {
           setRetiring(false);
-          setMsg(`Retired.${o.email?.sent_to ? ` Email sent to ${o.email.sent_to}.` : o.email?.error ? ` Email failed: ${o.email.error}` : ''}${o.drafted_posts ? ` ${o.drafted_posts} scheduled post(s) moved to draft.` : ''}${o.avatar_purge?.railway_error ? ` Avatar destroy failed on Railway (${o.avatar_purge.railway_error}) — it retries with the media purge.` : ''}`);
+          setMsg(`Retired.${o.email?.sent_to ? ` Email sent to ${o.email.sent_to}.` : o.email?.error ? ` Email failed: ${o.email.error}` : ''}${o.drafted_posts ? ` ${o.drafted_posts} scheduled post(s) moved to draft.` : ''}${o.social?.disconnected?.length ? ` Disconnected from Upload-Post: ${o.social.disconnected.join(', ')}.` : ''}${o.social?.failed?.length ? ` Disconnect failed: ${o.social.failed.map((f) => f.platform).join(', ')}.` : ''}${o.social_error ? ` Social: ${o.social_error}` : ''}${o.avatar_purge?.railway_error ? ` Avatar destroy failed on Railway (${o.avatar_purge.railway_error}) — it retries with the media purge.` : ''}`);
           await load();
         }} />
       )}
