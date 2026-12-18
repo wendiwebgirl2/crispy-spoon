@@ -143,7 +143,7 @@ export function BillingView({ me }) {
           </div>
         )}
         <div className="mono" style={{ color: 'var(--text-4)', fontSize: 11, marginTop: 10, lineHeight: 1.5 }}>
-          Numbers in parentheses are event counts. Costs are estimates from the rate sheet below: check them against your provider invoices.
+          Numbers in parentheses are event counts. Hedra avatar videos are priced at the exact cost Hedra reported (synced from the render server hourly); everything else is an estimate from the rate sheet below.
           HeyGen render counts accrue from the day render logging went live. "{data?.month || 'This month'} so far" is the calendar month to date
           {tiersOn ? ', compared with each client\u2019s tier.' : '. Cost tiers are off: nothing is flagged or paused yet.'}
         </div>
