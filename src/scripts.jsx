@@ -3,7 +3,7 @@
 // grounded in the client's brief, verified against their PAMW, with history.
 
 import React, { useState, useEffect, useRef } from 'react'
-import { api, generateVideo, listVideos, hedraModels } from './api.js'
+import { api, generateVideo, listVideos, hedraModels, HEDRA_GROUPS, hedraKind, hedraBody, pickHedraRes } from './api.js'
 import { clientToken, ep as epApi } from './dashboard-api.js'
 import { scriptEpLabel } from './episodes.jsx'
 import { slotForPart } from './parts.js'
@@ -328,8 +328,13 @@ const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClie
   // Hedra engine: shown only when the render server has it switched on.
   const [castHedra, setCastHedra] = useState({ enabled: false, models: [] });
   const [castHedraRes, setCastHedraRes] = useState('1080p');
-  useEffect(() => { hedraModels().then((h) => setCastHedra({ enabled: !!h.enabled, models: h.models || [] })); }, []);
+  useEffect(() => { hedraModels().then((h) => setCastHedra({ enabled: !!h.enabled, models: (h.models || []).filter((m) => ['voice', 'reference'].includes(hedraKind(m))) })); }, []);
+  // Batch casts speak each script, so models that ignore the voice are Studio-only.
   const castIsHedra = String(castEngine).startsWith('hedra:');
+  const castHedraModel = castIsHedra ? castHedra.models.find((m) => m.id === castEngine.slice(6)) : null;
+  const castHedraOpt = (castHedraModel && castHedraModel.options) || {};
+  const castHedraResList = castHedraOpt.resolutions || ['540p', '720p', '1080p'];
+  const castEffRes = pickHedraRes(castHedraResList, castHedraRes);
   const [castExpr, setCastExpr] = useState('low');          // 'low' | 'medium' | 'high'
   const [castDelivery, setCastDelivery] = useState('calm');
   const [castCustom, setCastCustom] = useState('');         // custom delivery/expression text — overrides the preset (same as Studio)
@@ -655,7 +660,8 @@ const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClie
         await generateVideo(body, {
           token: avatar._token, avatarId: avatar.id, title,
           aspectRatio: aspect, engine: castEngine, expressiveness: castExpr,
-          resolution: castIsHedra ? castHedraRes : undefined,
+          resolution: castIsHedra ? castEffRes : undefined,
+          hedra: castIsHedra && castHedraOpt.default_direction ? hedraBody({ direction: castHedraOpt.default_direction }) : undefined,
           motionPrompt: castIsHedra ? deliveryText : buildMotionPrompt(deliveryText), // Hedra: only the Delivery text
           deliveryLabel: castCustom.trim() ? 'Custom' : (castDelivery[0].toUpperCase() + castDelivery.slice(1)),
           deliveryPrompt: deliveryText || null,
@@ -1631,7 +1637,6 @@ const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClie
               const pill = (on, disabled) => ({ flex: 1, justifyContent: 'center', opacity: disabled ? 0.4 : 1,
                 background: on ? 'var(--surface-2)' : 'transparent', borderColor: on ? 'var(--accent)' : 'var(--border)', color: on ? 'var(--text)' : 'var(--text-2)' });
               const noExpr = castEngine === 'avatar_v' || castEngine === 'avatar_iii' || castIsHedra;
-              const hedraModel = castIsHedra ? castHedra.models.find((m) => m.id === castEngine.slice(6)) : null;
               const noDelivery = castEngine === 'avatar_iii';
               return (
                 <div className="col" style={{ gap: 10 }}>
@@ -1650,19 +1655,23 @@ const ScriptsView = ({ onCastScript, onOpenEpisode, activeClientId, onSelectClie
                     {castIsHedra && (
                       <div className="col" style={{ gap: 4 }}>
                         <select value={castEngine.slice(6)} onChange={(e) => setCastEngine('hedra:' + e.target.value)} style={{ ...inputStyle, width: '100%', fontSize: 12 }}>
-                          {castHedra.models.map((m) => (
-                            <option key={m.id} value={m.id}>{m.label}{m.longform ? '' : ' (shortforms only)'} - {m.note}</option>
+                          {HEDRA_GROUPS.map((g) => ({ ...g, list: castHedra.models.filter((m) => hedraKind(m) === g.kind) })).filter((g) => g.list.length).map((g) => (
+                            <optgroup key={g.kind} label={g.label}>
+                              {g.list.map((m) => <option key={m.id} value={m.id}>{m.label} - {m.note}</option>)}
+                            </optgroup>
                           ))}
                         </select>
                         <div className="row" style={{ gap: 4 }}>
-                          {['540p', '720p', '1080p'].map((r) => (
-                            <button key={r} className="btn sm" style={pill(castHedraRes === r)} onClick={() => setCastHedraRes(r)}>{r}</button>
+                          {castHedraResList.map((r) => (
+                            <button key={r} className="btn sm" style={pill(castEffRes === r)} onClick={() => setCastHedraRes(r)}>{r}</button>
                           ))}
                         </div>
                       </div>
                     )}
                     <span className="mono" style={{ color: 'var(--text-4)', fontSize: 10, lineHeight: 1.5 }}>
-                      {castIsHedra ? `Hedra - animates the avatar's photo (cropped to each script's shape) with the same voice track. Expressiveness doesn't apply; the Delivery text is the only prompt Hedra gets.${hedraModel && !hedraModel.longform ? ' This model stops at about 60 seconds - longforms will fail.' : ''}`
+                      {castIsHedra ? (hedraKind(castHedraModel) === 'reference'
+                        ? `Hedra - ${HEDRA_GROUPS[1].hint} Longer scripts fail (${castHedraModel.note}). Sent with the Delivery text: "${castHedraOpt.default_direction || ''}"`
+                        : `Hedra - animates the avatar's photo (cropped to each script's shape) with the same voice track. Expressiveness doesn't apply; the Delivery text is the only prompt Hedra gets.${castHedraModel && !castHedraModel.longform ? ` This model takes ${castHedraModel.note} - longer scripts will fail.` : ''}`)
                         : castEngine === 'avatar_v' ?'Avatar V - preserves the photo\u2019s teeth/structure; minimal expression. No 1:1.'
                         : castEngine === 'avatar_iv' ? 'Avatar IV - more expressive delivery, but photo twins can show the wide-smile glitch.'
                         : castEngine === 'avatar_iii' ? 'Avatar III - steadiest render: jewelry and accessories stay put. Ignores Expressiveness and Delivery.'

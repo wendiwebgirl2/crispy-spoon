@@ -137,8 +137,9 @@ export function generateVideo(script, { token = currentToken(), title, avatarId,
 
 // Hedra-only cast settings -> request fields. Only what the model accepts is
 // ever sent on to Hedra (the server checks each against the model's schema).
-export function hedraBody({ direction, quality, speakerPoint, durationS, focusX, focusY, preparedId, cleanPauses } = {}) {
+export function hedraBody({ direction, quality, speakerPoint, durationS, focusX, focusY, preparedId, cleanPauses, textOnly } = {}) {
   return {
+    text_only: textOnly === true,
     clean_pauses: cleanPauses !== false,
     hedra_prompt: direction || null,
     quality: quality || null,
@@ -201,6 +202,26 @@ export async function deleteCastPreset(token, id) {
 // the picker then simply doesn't show Hedra.
 export async function hedraModels() {
   try { return await apiGet("/api/hedra/models"); } catch { return { enabled: false, models: [] }; }
+}
+
+// How the picker groups Hedra's models, by what happens to the client's voice.
+// A server from before `kind` existed only had lip-synced models.
+export const HEDRA_GROUPS = [
+  { kind: "voice", label: "Talking avatar (your voice track)", hint: "Animates the avatar's photo, lip-synced to the voice track." },
+  { kind: "reference", label: "HappyWan + voice-guided video", hint: "The photo and voice only guide the video: the voice and words can come out different from the script.",
+    warn: "This model uses the voice as a guide, not a script. Watch the finished video against the approved script before it goes to the client." },
+  { kind: "scene", label: "Scenes from the photo (no client voice)", hint: "Makes a scene from the avatar's photo and your direction. The script is NOT spoken.",
+    warn: "This model does not use the client's voice, and the script is not spoken." },
+  { kind: "text", label: "Prompt only (no photo or voice)", hint: "Text-to-video: made only from your written prompt. The script is NOT spoken." },
+];
+export const hedraKind = (m) => (m && m.kind) || "voice";
+// The wanted resolution if offered, else the closest below it, else the lowest
+// (the same rule the server uses).
+export function pickHedraRes(offered, wanted) {
+  if (!offered || !offered.length || offered.includes(wanted)) return wanted;
+  const px = (r) => (/k$/i.test(r) ? parseInt(r, 10) * 1000 : parseInt(r, 10) || 0);
+  const asc = offered.slice().sort((a, b) => px(a) - px(b));
+  return asc.filter((r) => px(r) <= (px(wanted) || 1080)).pop() || asc[0];
 }
 
 // Shared label for a cast engine: stored values ('avatar_v', 'hedra') and
@@ -634,6 +655,13 @@ export const api = {
   changeMyPassword: (currentPassword, newPassword) => vcReq('/me/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
   myNotifications: () => vcReq('/me/notifications'),
   dismissNotification: (id) => vcReq(`/me/notifications/${id}/read`, { method: 'POST' }),
+  // ---- Support issues (any signed-in account, portal clients included) ----
+  supportList: () => vcReq('/support'),
+  supportOpenCount: () => vcReq('/support/count'),
+  supportGet: (id) => vcReq(`/support/${id}`),
+  supportCreate: (t) => vcReq('/support', { method: 'POST', body: JSON.stringify(t) }),
+  supportReply: (id, body) => vcReq(`/support/${id}/updates`, { method: 'POST', body: JSON.stringify({ body }) }),
+  supportStatus: (id, status) => vcReq(`/support/${id}/status`, { method: 'PUT', body: JSON.stringify({ status }) }),
   getAutoArchive: () => vcReq('/settings/auto-archive'),
   setAutoArchive: (enabled) => vcReq('/settings/auto-archive', { method: 'PUT', body: JSON.stringify({ enabled }) }),
   getDiskUsage: () => vcReq('/settings/disk'),

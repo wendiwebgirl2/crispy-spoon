@@ -4,7 +4,7 @@
 // cast.cuecreative.com Episodes tab.
 
 import React from 'react'
-import { api, generateVideo, previewCastAudio, listVideos, deleteVideo, renameVideo, castAudioBlob, castWaveformBlob, castBoostedVideoBlob, listRecordings, createAvatarFromRecording, recordingDownloadUrl, hedraModels, engineName, hedraBody, hedraPrepare, hedraAvatars } from './api.js'
+import { api, generateVideo, previewCastAudio, listVideos, deleteVideo, renameVideo, castAudioBlob, castWaveformBlob, castBoostedVideoBlob, listRecordings, createAvatarFromRecording, recordingDownloadUrl, hedraModels, HEDRA_GROUPS, hedraKind, pickHedraRes, engineName, hedraBody, hedraPrepare, hedraAvatars } from './api.js'
 import { clientToken, voice, ep } from './dashboard-api.js'
 import { fmtStamp, AvatarTile, Icon, StatusBadge, downloadWithPrompt, saveBlobWithPrompt, ExpressionTags, SendReviewModal, buildMotionPrompt, uploadMany } from './shared.jsx'
 import { EpisodesView, scriptEpLabel } from './episodes.jsx'
@@ -155,10 +155,19 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
   React.useEffect(() => { hedraModels().then((h) => setHedra({ enabled: !!h.enabled, models: h.models || [] })); }, []);
   const isHedra = String(engine).startsWith('hedra:');
   const hedraModel = isHedra ? hedra.models.find((m) => m.id === engine.slice(6)) : null;
-  const hOpt = (hedraModel && hedraModel.options) || {};
+  // What happens to the client's voice: 'voice' (lip-synced), 'reference'
+  // (HappyWan etc.: a guide only), 'scene' (not used), 'text' (prompt only).
+  const [hedraTextOnly, setHedraTextOnly] = React.useState(false);
+  const photoOpt = (hedraModel && hedraModel.options) || {};
+  const canText = !!photoOpt.text;
+  const textMode = isHedra && (hedraKind(hedraModel) === 'text' || (hedraTextOnly && canText));
+  const hOpt = (textMode && photoOpt.text) || photoOpt;
+  const hKind = textMode ? 'text' : hedraKind(hedraModel);
   // Hedra-only settings (each shown only if the chosen model's API accepts it).
   const [hedraDirection, setHedraDirection] = React.useState('');
   const [hedraQuality, setHedraQuality] = React.useState('');
+  const hedraResList = (hOpt.resolutions_by_quality && hOpt.resolutions_by_quality[hedraQuality || (hOpt.quality && hOpt.quality[0])]) || hOpt.resolutions || ['540p', '720p', '1080p'];
+  const effRes = pickHedraRes(hedraResList, hedraRes);   // what the chosen model really gets
   const [hedraClean, setHedraClean] = React.useState(true);    // Clean pauses (silence breaths between sentences)
   const [voiceFor, setVoiceFor] = React.useState(null);        // avatar whose ElevenLabs settings are open
   const [hedraDuration, setHedraDuration] = React.useState('');
@@ -177,7 +186,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
   const hedraFields = (extra = {}) => hedraBody({
     direction: hedraDirection.trim(), quality: hOpt.quality ? (hedraQuality || hOpt.quality[0]) : null,
     speakerPoint: hOpt.speaker_point ? speakerPoint : null, durationS: hOpt.duration_max_ms ? hedraDuration : null,
-    focusX, focusY, cleanPauses: hedraClean, ...extra,
+    focusX, focusY, cleanPauses: hedraClean, textOnly: textMode, ...extra,
   });
   // Pre-render check (credit safety): Generate/Recast open this instead of
   // rendering. take = the full-script voice preview; checks gate the Render button.
@@ -743,7 +752,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
   // only applied when this client has it.
   const castSettings = () => ({
     engine, aspectRatio, hedraRes, caption, language, expressiveness, delivery, customMotion,
-    hedraDirection, hedraQuality, hedraDuration, focusX, focusY, hedraClean,
+    hedraDirection, hedraQuality, hedraDuration, hedraTextOnly, focusX, focusY, hedraClean,
     bgMode, backgroundColor, backgroundAssetId, gradFrom, gradTo, gradDir,
   });
   const describeCastSettings = (st) => {
@@ -773,6 +782,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
     if (has('hedraDirection')) setHedraDirection(st.hedraDirection || '');
     if (has('hedraQuality')) setHedraQuality(st.hedraQuality || '');
     if (has('hedraDuration')) setHedraDuration(st.hedraDuration || '');
+    setHedraTextOnly(st.hedraTextOnly === true);
     if (has('hedraClean')) setHedraClean(st.hedraClean !== false);
     if (has('focusX')) setFocusX(Number(st.focusX));
     if (has('focusY')) setFocusY(Number(st.focusY));
@@ -800,7 +810,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
   // at most 60.15s"); longform models (e.g. Hedra Avatar) don't. Use the model's own
   // audio limit when Hedra reports one, else 60s for shortform-only models. Warn
   // early, with a small margin, since the estimate is approximate.
-  const HEDRA_MAX_SEC = hOpt.audio_max_ms ? Math.floor(hOpt.audio_max_ms / 1000)
+  const HEDRA_MAX_SEC = (hKind === 'scene' || hKind === 'text') ? null : hOpt.audio_max_ms ? Math.floor(hOpt.audio_max_ms / 1000)
     : (hedraModel && hedraModel.longform === false ? 60 : null);
   const hedraTooLong = isHedra && HEDRA_MAX_SEC != null && estSeconds > HEDRA_MAX_SEC - 3;
   const estCost = (estSeconds * HEYGEN_EST_PER_SEC).toFixed(2);
@@ -810,16 +820,18 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
     if (!isHedra) return null;
     const rates = hOpt.price_rates || [];
     if (!rates.length) return null;
-    const res = hOpt.resolutions && hOpt.resolutions.length
-      ? (hOpt.resolutions.includes(hedraRes) ? hedraRes : hOpt.resolutions[hOpt.resolutions.length - 1]) : null;
+    const res = hOpt.resolutions && hOpt.resolutions.length ? effRes : null;
     const q = String(hedraQuality || (hOpt.quality && hOpt.quality[0]) || '').toLowerCase();
     const fits = rates.filter((r) => !r.quality || !q || r.quality === q);
     const rate = (res && fits.find((r) => r.resolutions.includes(res))) || (fits.length === 1 ? fits[0] : null);
     if (!rate) return null;
-    const secs = estSeconds + 1.5; // the voice track ends with a 1.5 s hold
-    return { cost: (Math.ceil(secs) * rate.usd_per_second).toFixed(2), res: res || rate.resolutions[0], perSec: rate.usd_per_second };
+    const secs = Number(hedraDuration) || (hOpt.default_duration_ms ? hOpt.default_duration_ms / 1000
+      : estSeconds + 1.5); // the voice track ends with a 1.5 s hold
+    return { cost: (Math.ceil(secs) * rate.usd_per_second).toFixed(2), res: res || rate.resolutions[0], perSec: rate.usd_per_second, secs: Math.ceil(secs) };
   })();
-  const canGenerate = !generating && !!script.trim() && !!avatar && avatar.status === 'ready' && !avatar._unbuilt;
+  // A prompt-only video needs no script; it is filed under its prompt instead.
+  const castScript = textMode && !script.trim() ? hedraDirection : script;
+  const canGenerate = !generating && !!castScript.trim() && (!textMode || !!hedraDirection.trim()) && !!avatar && avatar.status === 'ready' && !avatar._unbuilt;
 
   const reloadQueue = async () => {
     if (!token) return;
@@ -963,7 +975,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
         avatarId: editCast.avatar_id || undefined,
         aspectRatio: editCastAspect,
         engine,
-        resolution: isHedra ? hedraRes : undefined,
+        resolution: isHedra ? effRes : undefined,
         hedra: isHedra ? hedraFields({ preparedId: hedraPrep && hedraPrep.prepared_id }) : undefined,
         expressiveness,
         motionPrompt: promptFor(recastPromptText),
@@ -1047,11 +1059,11 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
       const deliveryPromptText = customMotion.trim() || DELIVERY_PROMPTS[delivery];
       const bgAsset = backgroundAssetId ? (bgAssets.find((a) => a.id === backgroundAssetId) || null) : null;
       await assertNotPaused();
-      await generateVideo(script, {
-        token, title: castTitle.trim() || script.slice(0, 60), avatarId, caption,
+      await generateVideo(castScript, {
+        token, title: castTitle.trim() || castScript.slice(0, 60), avatarId, caption,
         background: (!backgroundAssetId && backgroundColor) ? { type: 'color', value: backgroundColor } : null,
         aspectRatio: lockVertical ? '9:16' : aspectRatio, backgroundAssetId, engine, expressiveness,
-        resolution: isHedra ? hedraRes : undefined,
+        resolution: isHedra ? effRes : undefined,
         hedra: isHedra ? hedraFields({ preparedId: hedraPrep && hedraPrep.prepared_id }) : undefined,
         motionPrompt: promptFor(deliveryPromptText),
         deliveryLabel: customMotion.trim() ? 'Custom' : (DELIVERY_LABELS[delivery] || delivery),
@@ -1089,7 +1101,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
   // HeyGen's credit-safety habit, built in: hear the full script, check the
   // look, and confirm everything is final before a single credit is spent.
   const openPreflight = (kind) => {
-    const pScript = (kind === 'recast' ? editCastScript : script).trim();
+    const pScript = (kind === 'recast' ? editCastScript : castScript).trim();
     if (!pScript) return;
     setChecks({ voice: false, look: false, final: false });
     setTakeErr('');
@@ -1105,7 +1117,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
     try {
       const deliveryText = customMotion.trim() || DELIVERY_PROMPTS[delivery];
       const r = await hedraPrepare({
-        token, script: pf.script, avatar_id: pf.avatarId, engine, aspect_ratio: pf.aspect, resolution: hedraRes,
+        token, script: pf.script, avatar_id: pf.avatarId, engine, aspect_ratio: pf.aspect, resolution: effRes,
         motion_prompt: promptFor(deliveryText), ...hedraFields(),
       });
       setHedraPrep(r);
@@ -1387,7 +1399,8 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
               const pWords = preflight.script.split(/\s+/).filter(Boolean).length;
               const pSecs = Math.max(5, Math.round(pWords / 2.5));
               const bgText = backgroundAssetId ? 'Background image' : (backgroundColor ? `Color ${backgroundColor}` : 'Default background');
-              const ready = checks.voice && checks.look && checks.final;
+              const noVoice = isHedra && (hKind === 'scene' || hKind === 'text'); // nothing to listen to
+              const ready = (noVoice || checks.voice) && checks.look && checks.final;
               const check = (k, label, disabled) => (
                 <label className="row" style={{ gap: 8, alignItems: 'flex-start', fontSize: 13, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1 }}>
                   <input type="checkbox" checked={checks[k]} disabled={disabled} onChange={(e) => setChecks((c) => ({ ...c, [k]: e.target.checked }))} style={{ marginTop: 2 }} />
@@ -1405,6 +1418,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                       Nothing is spent until you press Render. Fix anything that's off first, so credits only go on the final draft.
                     </div>
 
+                    {!noVoice && (
                     <div className="col" style={{ gap: 8 }}>
                       <div className="label">1 · LISTEN TO THE FULL SCRIPT</div>
                       {takeFresh
@@ -1422,28 +1436,31 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                       )}
                       {check('voice', 'Pauses, pacing and pronunciation sound right', !takeFresh)}
                     </div>
+                    )}
 
                     <div className="col" style={{ gap: 8 }}>
-                      <div className="label">2 · CHECK THE LOOK</div>
+                      <div className="label">{noVoice ? 1 : 2} · CHECK THE LOOK</div>
                       <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}>
                         {img && !isHedra && <img src={img} alt="avatar look" style={{ width: 160, maxHeight: 200, objectFit: 'contain', background: '#0a0a0a', borderRadius: 'var(--r-sm)', border: '1px solid var(--border)' }} />}
                         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                           <span className="badge">{engineName(engine, hedra.models) || 'Auto engine'}</span>
                           <span className="badge">{preflight.aspect}</span>
-                          {isHedra && <span className="badge">{hedraRes}</span>}
+                          {isHedra && <span className="badge">{effRes}</span>}
                           {preflight.kind === 'cast' && !isHedra && <span className="badge">{bgText}</span>}
                           {preflight.kind === 'cast' && !isHedra && <span className="badge">{caption ? 'Captions on' : 'No captions'}</span>}
-                          {engine !== 'avatar_iii' && <span className="badge">{customMotion.trim() ? 'Custom delivery' : (DELIVERY_LABELS[delivery] || delivery)}</span>}
+                          {engine !== 'avatar_iii' && !textMode && <span className="badge">{customMotion.trim() ? 'Custom delivery' : (DELIVERY_LABELS[delivery] || delivery)}</span>}
                           {engine !== 'avatar_iii' && engine !== 'avatar_v' && !isHedra && <span className="badge">Expressiveness {expressiveness}</span>}
                         </div>
                       </div>
                       {isHedra && (
                         <div className="col" style={{ gap: 8 }}>
                           <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
-                            This is the exact photo Hedra will animate, cropped to {preflight.aspect}. Background and captions don't apply.
+                            {textMode ? 'Made from the prompt below only: no avatar photo and no client voice. Background and captions don\'t apply.'
+                              : `This is the exact photo Hedra will animate, cropped to ${preflight.aspect}. Background and captions don't apply.`}
                             {hOpt.speaker_point ? ' Click the face that should speak if there is more than one person.' : ''}
                           </div>
-                          {hedraPrepBusy && <div className="mono" style={{ fontSize: 12 }}>Preparing photo and voice, asking Hedra for the price…</div>}
+                          {(hKind === 'reference' || hKind === 'scene') && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{HEDRA_GROUPS.find((g) => g.kind === hKind).warn}</div>}
+                          {hedraPrepBusy && <div className="mono" style={{ fontSize: 12 }}>{textMode ? 'Asking' : 'Preparing photo and voice, asking'} Hedra for the price…</div>}
                           {hedraPrepErr && <div className="mono" style={{ fontSize: 12, color: 'var(--accent)' }}>{hedraPrepErr}</div>}
                           {hedraPrep && hedraPrep.photo && (
                             <div style={{ position: 'relative', alignSelf: 'flex-start', cursor: hOpt.speaker_point ? 'crosshair' : 'default' }}
@@ -1465,14 +1482,14 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                             </div>
                           )}
                           <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
-                            <span className="mono" style={{ fontSize: 11 }}>Crop</span>
+                            {!textMode && <><span className="mono" style={{ fontSize: 11 }}>Crop</span>
                             <select value={focusX} onChange={(e) => { setFocusX(Number(e.target.value)); setHedraPrep(null); setSpeakerPoint(null); }} style={selStyle}>
                               <option value={0}>Left</option><option value={0.25}>Left of centre</option><option value={0.5}>Centre</option><option value={0.75}>Right of centre</option><option value={1}>Right</option>
                             </select>
                             <select value={focusY} onChange={(e) => { setFocusY(Number(e.target.value)); setHedraPrep(null); setSpeakerPoint(null); }} style={selStyle}>
                               <option value={0}>Top</option><option value={0.5}>Middle</option><option value={1}>Bottom</option>
-                            </select>
-                            <button className="btn sm" disabled={hedraPrepBusy} onClick={() => loadHedraPrep()}>Update photo + price</button>
+                            </select></>}
+                            <button className="btn sm" disabled={hedraPrepBusy} onClick={() => loadHedraPrep()}>{textMode ? 'Update price' : 'Update photo + price'}</button>
                             {speakerPoint && <button className="btn sm" onClick={() => setSpeakerPoint(null)}>Clear speaker point</button>}
                           </div>
                         </div>
@@ -1487,7 +1504,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                     </div>
 
                     <div className="col" style={{ gap: 8 }}>
-                      <div className="label">3 · CONFIRM IT'S FINAL</div>
+                      <div className="label">{noVoice ? 2 : 3} · CONFIRM IT'S FINAL</div>
                       {check('final', 'Script, layout and voice are final - this is the draft I want to pay for')}
                     </div>
 
@@ -1697,9 +1714,9 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                 const aspects = ['16:9', '9:16', '1:1'].filter((r) =>
                   !(r === '1:1' && engine === 'avatar_v') && !(lockVertical && r !== '9:16') &&
                   !(isHedra && hOpt.aspect_ratios && !hOpt.aspect_ratios.includes(r)));
-                const resolutions = (hOpt.resolutions || ['540p', '720p', '1080p']);
+                const resolutions = hedraResList;
                 const engineHint = isHedra
-                  ? `${hedraModel ? hedraModel.note + '. ' : ''}Animates the avatar's photo with the same voice track; you'll see the exact photo and Hedra's price before paying.`
+                  ? `${hedraModel ? hedraModel.note + '. ' : ''}${HEDRA_GROUPS.find((g) => g.kind === hKind).hint} You'll see Hedra's exact price before paying.`
                   : engine === 'avatar_v' ? 'Preserves the photo\u2019s teeth/structure; minimal expression. No 1:1.'
                   : engine === 'avatar_iv' ? 'More expressive; photo twins can show the wide-smile glitch.'
                   : engine === 'avatar_iii' ? 'Steadiest: accessories stay put. Ignores Expressiveness and Delivery.'
@@ -1714,6 +1731,13 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                     <RailField label="RENDER ENGINE" hint={engineHint}>
                       <select value={engine} style={full} onChange={(e) => {
                         const v = e.target.value; setEngine(v); setHedraPrep(null); setSpeakerPoint(null);
+                        setHedraQuality(''); setHedraDuration(''); setHedraTextOnly(false);
+                        // Reference models need telling to speak: put that text in the
+                        // (editable) direction box; take it out again if untouched.
+                        const dd = hedra.models.map((m) => m.options && m.options.default_direction).find(Boolean) || '';
+                        const next = v.startsWith('hedra:') && hedra.models.find((m) => m.id === v.slice(6));
+                        const want = (next && next.options && next.options.default_direction) || '';
+                        setHedraDirection((cur) => (!cur.trim() || cur === dd ? want : cur));
                         if (v === 'avatar_v' && aspectRatio === '1:1') setAspectRatio('16:9');
                       }}>
                         <optgroup label="HeyGen">
@@ -1722,12 +1746,28 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                           ))}
                         </optgroup>
                         {hedra.enabled && hedra.models.length > 0 && (
-                          <optgroup label="Hedra">
-                            {hedra.models.map((m) => <option key={m.id} value={'hedra:' + m.id}>{m.label}{m.longform ? '' : ' (shortforms only)'}</option>)}
-                          </optgroup>
+                          HEDRA_GROUPS.map((g) => ({ ...g, list: hedra.models.filter((m) => hedraKind(m) === g.kind) })).filter((g) => g.list.length).map((g) => (
+                            <optgroup key={g.kind} label={'Hedra · ' + g.label}>
+                              {g.list.map((m) => <option key={m.id} value={'hedra:' + m.id}>{m.label} ({m.note})</option>)}
+                            </optgroup>
+                          ))
                         )}
                       </select>
                     </RailField>
+
+                    {isHedra && canText && hedraKind(hedraModel) !== 'text' && (
+                      <RailField label="MAKE THE VIDEO FROM" hint={textMode ? 'Text-to-video: only the video prompt below is sent. The avatar just decides which client it is filed under.' : null}>
+                        <select value={textMode ? 'text' : 'photo'} style={full} onChange={(e) => {
+                          const on = e.target.value === 'text';
+                          setHedraTextOnly(on); setHedraPrep(null); setSpeakerPoint(null); setHedraQuality(''); setHedraDuration('');
+                          const dd = photoOpt.default_direction || '';
+                          setHedraDirection((cur) => (on ? (cur === dd ? '' : cur) : (cur.trim() ? cur : dd)));
+                        }}>
+                          <option value="photo">{hedraKind(hedraModel) === 'scene' ? 'Avatar photo + prompt' : 'Avatar photo + voice'}</option>
+                          <option value="text">Written prompt only (text-to-video)</option>
+                        </select>
+                      </RailField>
+                    )}
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                       <RailField label="ASPECT RATIO" hint={lockVertical ? 'Shortforms always 9:16.' : null}>
@@ -1738,7 +1778,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                       </RailField>
                       {isHedra ? (
                         <RailField label="RESOLUTION">
-                          <select value={resolutions.includes(hedraRes) ? hedraRes : resolutions[resolutions.length - 1]} style={full}
+                          <select value={effRes} style={full}
                             onChange={(e) => { setHedraRes(e.target.value); setHedraPrep(null); }}>
                             {resolutions.map((r) => <option key={r} value={r}>{r}</option>)}
                           </select>
@@ -1764,15 +1804,22 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                         )}
                         {hOpt.duration_max_ms && (
                           <RailField label="LENGTH (SECONDS)">
+                            {hOpt.durations_ms ? (
+                              <select value={hedraDuration} style={full} onChange={(e) => { setHedraDuration(e.target.value); setHedraPrep(null); }}>
+                                <option value="">{hOpt.default_duration_ms ? `Default (${hOpt.default_duration_ms / 1000})` : 'Match the voice'}</option>
+                                {hOpt.durations_ms.map((d) => <option key={d} value={String(d / 1000)}>{d / 1000}</option>)}
+                              </select>
+                            ) : (
                             <input type="number" min="1" max={Math.floor(hOpt.duration_max_ms / 1000)} value={hedraDuration} placeholder="Match the voice"
                               onChange={(e) => { setHedraDuration(e.target.value); setHedraPrep(null); }} style={{ ...full, boxSizing: 'border-box' }} />
+                            )}
                           </RailField>
                         )}
-                        <RailField label="PAUSES" hint="Turns breaths and clicks between sentences into true silence, so the mouth rests when she isn't speaking. Words aren't touched; Play full script plays exactly this track.">
+                        {(hKind === 'voice' || hKind === 'reference') && <RailField label="PAUSES" hint="Turns breaths and clicks between sentences into true silence, so the mouth rests when she isn't speaking. Words aren't touched; Play full script plays exactly this track.">
                           <label className="row" style={{ gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
                             <input type="checkbox" checked={hedraClean} onChange={(e) => { setHedraClean(e.target.checked); setHedraPrep(null); }} /> Clean pauses
                           </label>
-                        </RailField>
+                        </RailField>}
                       </div>
                     )}
 
@@ -1848,7 +1895,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                       </RailField>
                     )}
 
-                    {engine !== 'avatar_iii' && (
+                    {engine !== 'avatar_iii' && !textMode && (
                       <RailField label="DELIVERY" hint={isHedra ? `Sent to Hedra exactly as: "${customMotion.trim() || DELIVERY_PROMPTS[delivery] || HEDRA_CALM_TEXT}"` : 'Drives gestures + expression on Avatar IV and V. On Avatar V a big laugh can bring back the wide-smile glitch.'}>
                         <select value={customMotion.trim() ? 'custom' : delivery} style={{ ...full, marginBottom: 6 }}
                           onChange={(e) => { if (e.target.value !== 'custom') { setDelivery(e.target.value); setCustomMotion(''); } setHedraPrep(null); }}>
@@ -1864,9 +1911,9 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                     )}
 
                     {isHedra && (
-                      <RailField label="HEDRA DIRECTION" hint={`Added after the Delivery text. This and Delivery are the only prompt Hedra gets.${hOpt.prompt_max ? ' Max ' + hOpt.prompt_max.toLocaleString() + ' characters in total.' : ''}`}>
+                      <RailField label={textMode ? 'VIDEO PROMPT' : 'HEDRA DIRECTION'} hint={`${textMode ? 'Describe the whole video. This is the only thing Hedra gets.' : 'Added after the Delivery text. This and Delivery are the only prompt Hedra gets.'}${hOpt.prompt_max ? ' Max ' + hOpt.prompt_max.toLocaleString() + ' characters in total.' : ''}`}>
                         <textarea className="textarea" value={hedraDirection} onChange={(e) => { setHedraDirection(e.target.value); setHedraPrep(null); }}
-                          placeholder="e.g. slow push-in, warm smile at the end, leans toward camera on the key point"
+                          placeholder={textMode ? "e.g. sunrise over a small-town main street, slow drone shot, shop lights coming on" : "e.g. slow push-in, warm smile at the end, leans toward camera on the key point"}
                           style={{ minHeight: 70, fontSize: 12, width: '100%', boxSizing: 'border-box' }} />
                         <PromptLibrary token={token} engineKind="hedra" value={hedraDirection} selStyle={selStyle}
                           onPick={(t) => { setHedraDirection(t); setHedraPrep(null); }} />
@@ -1906,7 +1953,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
                 </div>
                 <div className="mono">{isHedra
                   ? (hedraEst
-                    ? `~${estSeconds}s · ${wordCount} words · ${hedraEst.res} at ${(hedraEst.perSec * 100).toFixed(2).replace(/\.?0+$/, '')}¢/s (Hedra's rate) · length is a guess; exact price in the pre-render check`
+                    ? `~${hedraEst.secs}s · ${textMode ? 'from your prompt' : wordCount + ' words'} · ${hedraEst.res} at ${(hedraEst.perSec * 100).toFixed(2).replace(/\.?0+$/, '')}¢/s (Hedra's rate) · length is a guess; exact price in the pre-render check`
                     : `~${estSeconds}s · ${wordCount} words · exact price from Hedra in the pre-render check`)
                   : `${estSeconds}s · ${wordCount} words · charged on completion`}</div>
               </div>

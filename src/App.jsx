@@ -23,6 +23,7 @@ import { AiCheckView } from './ai-check.jsx'
 import { TalentView } from './talent.jsx'
 import { UserAccountView } from './account.jsx'
 import { MessagePopup } from './messages.jsx'
+import { SupportButton } from './support.jsx'
 import { useUnreadMessages } from './unreadMessages.js'
 import { PublishStatusView, PublishStatusLine } from './publish-status.jsx'
 import { AdsView } from './ads.jsx'
@@ -572,6 +573,7 @@ function App() {
               <span className="hd-kbd">⌘K</span>
             </div>
           )}
+          <SupportButton page={hd.title} clientId={activeClientId} />
         </header>
 
         <section className="view" key={view + (view === 'client-detail' && detailClient ? ':' + detailClient.id : '')}>

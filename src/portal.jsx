@@ -2,6 +2,7 @@ import React from 'react'
 import { Icon, fmtStamp } from './shared.jsx'
 import { api } from './api.js'
 import { MessagePopup } from './messages.jsx'
+import { SupportButton } from './support.jsx'
 import { AnnotatableText } from './annotate.jsx'
 import cuecastLogo from './assets/cuecast-logo.svg'
 import { RecordSection } from './portal-record.jsx'
@@ -683,7 +684,7 @@ function Help() {
         <p><strong>Avatars</strong> — your digital twins and their looks, plus a button to request a new or additional avatar.</p>
         <p><strong>Topic Suggestions</strong> — drop in ideas any time; they feed straight into our planning.</p>
         <p><strong>Account</strong> — your contact details, and a form to send us a question.</p>
-        <p style={{ marginBottom: 0, color: 'var(--text-3)' }}>Questions we haven’t covered? Use the contact form on the Account page and we’ll get back to you.</p>
+        <p style={{ marginBottom: 0, color: 'var(--text-3)' }}>Questions we haven’t covered? Use the contact form on the Account page and we’ll get back to you. If something isn’t working, press <strong>Contact support</strong> at the top of any page; you can follow it there until it’s resolved.</p>
       </div>
     </div>
   );
@@ -777,6 +778,9 @@ export default function PortalApp({ me }) {
         </div>
       </aside>
       <main className="portal-main" style={{ flex: 1, padding: '26px 30px', maxWidth: view === 'record' ? 1320 : 860, margin: '0 auto', width: '100%', overflowY: 'auto', minHeight: 0 }}>
+        <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 10 }}>
+          <SupportButton page={(MENU.find((m) => m.id === view) || {}).label || view} />
+        </div>
         {view === 'approve' && <NeedsApproval onChanged={refreshSummary} />}
         {view === 'record' && <RecordSection onChanged={refreshSummary} />}
         {view === 'onboarding' && <Onboarding />}
