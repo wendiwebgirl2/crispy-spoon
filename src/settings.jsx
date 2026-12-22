@@ -368,13 +368,6 @@ const SettingsView = ({ onOpenUser }) => {
         <Row k="System prompt"    v={<span style={{ color: 'var(--text-3)' }}>Per-avatar (4 configured)</span>} />
         <Row k="Memory"           v={<span>Retrieval over uploaded knowledge sources</span>} />
       </Section>
-
-      <Section title="Usage this cycle">
-        <Row k="Avatars trained"  v={<span>2 / 10</span>} />
-        <Row k="Render minutes"   v={<span>221 / 600</span>} />
-        <Row k="Chat messages"    v={<span>1,847</span>} />
-        <Row k="Cycle resets"     v={<span style={{ color: 'var(--text-3)' }}>June 12, 2026</span>} />
-      </Section>
     </div>
   );
 };
