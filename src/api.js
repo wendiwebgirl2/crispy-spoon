@@ -576,6 +576,20 @@ export const api = {
   addAssetLink: (id, kind, link, name) => vcReq(`/clients/${id}/assets/link`, { method: "POST", body: JSON.stringify({ kind, link, name }) }),
   assetFileUrl: (id, assetId) => `${VC_BASE}/clients/${id}/assets/${assetId}/file`,
   renderMontage: (id, payload) => vcReq(`/clients/${id}/montage/render`, { method: "POST", body: JSON.stringify(payload) }),
+  // Motion graphics (Montage): prompt -> storyboard -> video. Work runs on the server.
+  motionInfo: (id) => vcReq(`/clients/${id}/motion`),
+  motionSaveTemplate: (id, t) => vcReq(`/clients/${id}/motion/templates`, { method: "POST", body: JSON.stringify(t) }),
+  motionUpdateTemplate: (id, tid, t) => vcReq(`/clients/${id}/motion/templates/${tid}`, { method: "PUT", body: JSON.stringify(t) }),
+  motionResetTemplate: (id, tid) => vcReq(`/clients/${id}/motion/templates/${tid}/reset`, { method: "POST" }),
+  motionDeleteTemplate: (id, tid) => vcReq(`/clients/${id}/motion/templates/${tid}`, { method: "DELETE" }),
+  motionJobs: (id) => vcReq(`/clients/${id}/motion/jobs`),
+  motionCreate: (id, payload) => vcReq(`/clients/${id}/motion/jobs`, { method: "POST", body: JSON.stringify(payload) }),
+  motionSave: (id, jid, payload) => vcReq(`/clients/${id}/motion/jobs/${jid}`, { method: "PUT", body: JSON.stringify(payload) }),
+  motionApprove: (id, jid, payload) => vcReq(`/clients/${id}/motion/jobs/${jid}/approve`, { method: "POST", body: JSON.stringify(payload) }),
+  motionRewrite: (id, jid) => vcReq(`/clients/${id}/motion/jobs/${jid}/rewrite`, { method: "POST" }),
+  motionCancel: (id, jid) => vcReq(`/clients/${id}/motion/jobs/${jid}/cancel`, { method: "POST" }),
+  motionCopy: (id, jid) => vcReq(`/clients/${id}/motion/jobs/${jid}/copy`, { method: "POST" }),
+  motionDelete: (id, jid) => vcReq(`/clients/${id}/motion/jobs/${jid}`, { method: "DELETE" }),
   // extra: { episode_number, link } — montage images belong to one episode;
   // a template can carry a link (e.g. Canva) alongside its file.
   uploadAsset: async (id, kind, file, extra = {}) => {

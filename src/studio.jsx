@@ -14,6 +14,7 @@ import { PromptLibrary } from './prompt-library.jsx'
 import { NewHedraAvatar, HedraLooks } from './hedra-avatars.jsx'
 import { CastPresets } from './cast-presets.jsx'
 import { slotForPart } from './parts.js'
+import { MotionGraphics } from './motion-graphics.jsx'
 
 // Same file, ignoring the signature query string (signed links differ per request).
 const linkPath = (u) => { try { const x = new URL(u, 'http://x'); return x.origin + x.pathname; } catch { return String(u || '').split('?')[0]; } };
@@ -86,6 +87,7 @@ const STEPS = [
 const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, onSelectClient, openStep }) => {
   // —— decision flow ——
   const [step, setStep] = React.useState(openStep || 'home');   // home | assets | client | destination | type | render
+  const [montageMode, setMontageMode] = React.useState('slideshow'); // slideshow | motion
   const [clientId, setClientId] = React.useState(null);
   // Local approval state for casts, keyed on the Railway video id.
   const [castMeta, setCastMeta] = React.useState({});
@@ -546,7 +548,7 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
       { id: 'recordings', label: 'Recordings',    desc: 'Client masters & cue:cast renders',  icon: 'play',    go: () => onNavigate?.('recordings') },
       { id: 'cast',       label: 'Cast a script', desc: 'Quick-render an avatar video',        icon: 'sparkle', go: () => { if (activeClientId) selectClientInline(activeClientId); setStep('render'); } },
       { id: 'assets',     label: 'Assets',        desc: 'Logos, music, backgrounds & fonts',  icon: 'upload',  go: () => setStep('assets') },
-      { id: 'montage',    label: 'Montage',       desc: 'Slideshow video from images + music', icon: 'play',    go: () => setStep('montage') },
+      { id: 'montage',    label: 'Montage',       desc: 'Slideshow or motion graphics video', icon: 'play',    go: () => setStep('montage') },
       { id: 'planner',    label: 'Planner',       desc: 'Approved episodes ready to publish', icon: 'history', go: () => onNavigate?.('planner') },
       { id: 'episodes',   label: 'Episodes',      desc: 'Stitch audio + video episodes',      icon: 'studio',  go: () => onNavigate?.('episodes') },
       { id: 'episode-log', label: 'Episode Log',  desc: 'Week/episode/air date & deadline status', icon: 'history', go: () => onNavigate?.('episode-log') },
@@ -589,9 +591,17 @@ const StudioView = ({ onNavigate, castRequest, onCastConsumed, activeClientId, o
           <button className="btn sm" onClick={() => setStep('home')}><Icon name="arrow-l" size={12} /> Studio</button>
         </div>
         <h1 style={{ fontFamily: 'var(--f-display)', fontSize: 32, letterSpacing: '-0.01em', margin: '18px 0 4px' }}>Montage</h1>
-        <div className="mono" style={{ color: 'var(--text-4)', marginBottom: 4 }}>Build a slideshow video from product images, uploads, or AI-generated art — with music and motion.</div>
+        <div className="row" role="group" aria-label="Kind of montage" style={{ gap: 6, margin: '12px 0 8px' }}>
+          {[['slideshow', 'Slideshow'], ['motion', 'Motion graphics']].map(([k, t]) => (
+            <button key={k} className="btn" aria-pressed={montageMode === k} onClick={() => setMontageMode(k)}
+              style={{ background: montageMode === k ? 'var(--surface-2)' : 'transparent', borderColor: montageMode === k ? 'var(--accent)' : 'var(--border)' }}>{t}</button>
+          ))}
+        </div>
+        <div className="mono" style={{ color: 'var(--text-4)', marginBottom: 4 }}>{montageMode === 'motion'
+          ? 'Turn a prompt into an animated video. You edit the storyboard before anything is made.'
+          : 'Build a slideshow video from product images, uploads, or AI-generated art — with music and motion.'}</div>
         {activeClientId != null
-          ? <MontageBuilder clientId={activeClientId} />
+          ? (montageMode === 'motion' ? <MotionGraphics key={activeClientId} clientId={activeClientId} /> : <MontageBuilder clientId={activeClientId} />)
           : <div className="mono" style={{ color: 'var(--text-3)', marginTop: 16 }}>Pick a client first to build a montage.</div>}
       </div>
     );
